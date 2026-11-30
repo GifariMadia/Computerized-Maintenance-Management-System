@@ -64,6 +64,34 @@ func nullableStrPtr(p *string) any {
 	return *p
 }
 
+func isValidUUID(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < 36; i++ {
+		c := s[i]
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func nullableUUID(s string) any {
+	s = strings.TrimSpace(s)
+	if !isValidUUID(s) {
+		return nil
+	}
+	return s
+}
+
 func (r *postgresRepository) LookupAsset(ctx context.Context, assetIDOrCode string) (*AssetRef, error) {
 	const q = `
 		SELECT a.id::text, a.asset_code, a.name, a.asset_type, a.division_id::text, COALESCE(d.code, ''), a.status
@@ -243,7 +271,9 @@ func (r *postgresRepository) CreateBreakdown(ctx context.Context, b BreakdownRep
 		return BreakdownReport{}, err
 	}
 	if b.OperatingCondition == OperatingStopped {
-		_, _ = tx.ExecContext(ctx, `UPDATE assets SET status = 'BREAKDOWN', updated_at = NOW() WHERE id = $1`, b.AssetID)
+		if _, err := tx.ExecContext(ctx, `UPDATE assets SET status = 'BREAKDOWN', updated_at = NOW() WHERE id::text = $1`, b.AssetID); err != nil {
+			return BreakdownReport{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return BreakdownReport{}, err
@@ -446,7 +476,7 @@ func (r *postgresRepository) GetWorkOrderDetail(ctx context.Context, id string) 
 	// ETA history
 	if rows, err := r.db.QueryContext(ctx, `
 		SELECT id::text, work_order_id::text, previous_eta, new_eta, reason, updated_by::text, updated_at
-		FROM wo_eta_history WHERE work_order_id = $1 ORDER BY updated_at ASC`, id); err == nil {
+		FROM wo_eta_history WHERE work_order_id::text = $1 ORDER BY updated_at ASC`, id); err == nil {
 		for rows.Next() {
 			var h WOETAHistory
 			var prev sql.NullTime
@@ -464,7 +494,7 @@ func (r *postgresRepository) GetWorkOrderDetail(ctx context.Context, id string) 
 		       performed_by::text, recorded_by::text, action_summary,
 		       COALESCE(blockers,''), COALESCE(waiting_parts_note,''), COALESCE(next_steps,''),
 		       started_at, ended_at, recorded_at
-		FROM wo_shift_logs WHERE work_order_id = $1 ORDER BY started_at ASC`, id); err == nil {
+		FROM wo_shift_logs WHERE work_order_id::text = $1 ORDER BY started_at ASC`, id); err == nil {
 		for rows.Next() {
 			var l WOShiftLog
 			var end sql.NullTime
@@ -488,7 +518,7 @@ func (r *postgresRepository) GetWorkOrderDetail(ctx context.Context, id string) 
 		       COALESCE(m.transacted_by::text,''), m.transacted_at
 		FROM wo_material_transactions m
 		LEFT JOIN spare_parts s ON s.id = m.spare_part_id
-		WHERE m.work_order_id = $1 ORDER BY m.transacted_at ASC`, id); err == nil {
+		WHERE m.work_order_id::text = $1 ORDER BY m.transacted_at ASC`, id); err == nil {
 		var totalCost float64
 		for rows.Next() {
 			var m WOMaterialTransaction
@@ -567,7 +597,9 @@ func (r *postgresRepository) CreateWorkOrder(ctx context.Context, wo WorkOrder) 
 		return WorkOrder{}, err
 	}
 	if wo.BreakdownReportID != nil {
-		_, _ = tx.ExecContext(ctx, `UPDATE breakdown_reports SET status = 'IN_PROGRESS' WHERE id = $1 AND status = 'OPEN'`, *wo.BreakdownReportID)
+		if _, err := tx.ExecContext(ctx, `UPDATE breakdown_reports SET status = 'IN_PROGRESS' WHERE id::text = $1 AND status = 'OPEN'`, *wo.BreakdownReportID); err != nil {
+			return WorkOrder{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return WorkOrder{}, err
@@ -585,7 +617,7 @@ func (r *postgresRepository) UpdateWorkOrderETA(ctx context.Context, woID string
 
 	var status string
 	var prevETA sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT status, predicted_completion_at FROM work_orders WHERE id = $1 FOR UPDATE`, woID).Scan(&status, &prevETA)
+	err = tx.QueryRowContext(ctx, `SELECT status, predicted_completion_at FROM work_orders WHERE id::text = $1 FOR UPDATE`, woID).Scan(&status, &prevETA)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkOrder{}, WOETAHistory{}, errNotFound("WORK_ORDER_NOT_FOUND", "Work Order tidak ditemukan.")
 	}
@@ -605,7 +637,7 @@ func (r *postgresRepository) UpdateWorkOrderETA(ctx context.Context, woID string
 		return WorkOrder{}, WOETAHistory{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE work_orders SET predicted_completion_at = $1, version = version + 1, updated_at = $2 WHERE id = $3`,
+		UPDATE work_orders SET predicted_completion_at = $1, version = version + 1, updated_at = $2 WHERE id::text = $3`,
 		entry.NewETA, entry.UpdatedAt, woID,
 	); err != nil {
 		return WorkOrder{}, WOETAHistory{}, err
@@ -636,7 +668,7 @@ func (r *postgresRepository) UpdateWorkOrderExecution(ctx context.Context, woID 
 		    waiting_minutes = $6, active_repair_minutes = $7, asset_ready_at = $8, work_started_at = $9,
 		    work_result = $10, downtime_type = $11, labor_cost = $12, contractor_cost = $13, other_cost = $14,
 		    checklist_results = $15::jsonb, version = version + 1, updated_at = $16
-		WHERE id = $17 AND version = $18`,
+		WHERE id::text = $17 AND version = $18`,
 		string(updated.Status), nullableStr(updated.Diagnosis), nullableStr(updated.FailureCategory),
 		nullableStr(updated.RootCause), nullableStr(updated.ActionTaken),
 		updated.WaitingMinutes, updated.ActiveRepairMinutes, updated.AssetReadyAt, updated.WorkStartedAt,
@@ -712,7 +744,7 @@ func (r *postgresRepository) RecordMaterialRequest(ctx context.Context, woID str
 	defer func() { _ = tx.Rollback() }()
 
 	var status string
-	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id = $1 FOR UPDATE`, woID).Scan(&status)
+	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id::text = $1 FOR UPDATE`, woID).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WOMaterialTransaction{}, WorkOrder{}, errNotFound("WORK_ORDER_NOT_FOUND", "Work Order tidak ditemukan.")
 	}
@@ -725,7 +757,9 @@ func (r *postgresRepository) RecordMaterialRequest(ctx context.Context, woID str
 	}
 	if mtx.ExternalTxNo != "" {
 		var exists bool
-		_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wo_material_transactions WHERE external_tx_no = $1)`, mtx.ExternalTxNo).Scan(&exists)
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wo_material_transactions WHERE external_tx_no = $1)`, mtx.ExternalTxNo).Scan(&exists); err != nil {
+			return WOMaterialTransaction{}, WorkOrder{}, err
+		}
 		if exists {
 			return WOMaterialTransaction{}, WorkOrder{}, errConflict("DUPLICATE_EXTERNAL_TX", fmt.Sprintf("Nomor transaksi eksternal %s sudah tercatat.", mtx.ExternalTxNo), nil)
 		}
@@ -747,7 +781,7 @@ func (r *postgresRepository) RecordMaterialRequest(ctx context.Context, woID str
 		if err := ValidateTransition(cur, domain.WOWaitingPart); err != nil {
 			return WOMaterialTransaction{}, WorkOrder{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE work_orders SET status = 'WAITING_PART', version = version + 1, updated_at = $1 WHERE id = $2`, mtx.TransactedAt, woID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE work_orders SET status = 'WAITING_PART', version = version + 1, updated_at = $1 WHERE id::text = $2`, mtx.TransactedAt, woID); err != nil {
 			return WOMaterialTransaction{}, WorkOrder{}, err
 		}
 	}
@@ -770,7 +804,7 @@ func (r *postgresRepository) RecordMaterialReconcile(ctx context.Context, woID s
 	defer func() { _ = tx.Rollback() }()
 
 	var status string
-	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id = $1 FOR UPDATE`, woID).Scan(&status)
+	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id::text = $1 FOR UPDATE`, woID).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WOMaterialTransaction{}, WorkOrder{}, 0, errNotFound("WORK_ORDER_NOT_FOUND", "Work Order tidak ditemukan.")
 	}
@@ -808,24 +842,30 @@ func (r *postgresRepository) RecordMaterialReconcile(ctx context.Context, woID s
 
 	switch mtx.TxType {
 	case MaterialTxIssue:
-		_, _ = tx.ExecContext(ctx, `UPDATE spare_parts SET available_stock = GREATEST(0, available_stock - $1), updated_at = $2 WHERE id = $3`, mtx.Quantity, mtx.TransactedAt, mtx.SparePartID)
+		if _, err := tx.ExecContext(ctx, `UPDATE spare_parts SET available_stock = GREATEST(0, available_stock - $1), updated_at = $2 WHERE id::text = $3`, mtx.Quantity, mtx.TransactedAt, mtx.SparePartID); err != nil {
+			return WOMaterialTransaction{}, WorkOrder{}, 0, err
+		}
 	case MaterialTxReturn:
-		_, _ = tx.ExecContext(ctx, `UPDATE spare_parts SET available_stock = available_stock + $1, updated_at = $2 WHERE id = $3`, mtx.Quantity, mtx.TransactedAt, mtx.SparePartID)
+		if _, err := tx.ExecContext(ctx, `UPDATE spare_parts SET available_stock = available_stock + $1, updated_at = $2 WHERE id::text = $3`, mtx.Quantity, mtx.TransactedAt, mtx.SparePartID); err != nil {
+			return WOMaterialTransaction{}, WorkOrder{}, 0, err
+		}
 	}
 
 	if resumeInProgress && cur == domain.WOWaitingPart {
-		if _, err := tx.ExecContext(ctx, `UPDATE work_orders SET status = 'IN_PROGRESS', version = version + 1, updated_at = $1 WHERE id = $2`, mtx.TransactedAt, woID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE work_orders SET status = 'IN_PROGRESS', version = version + 1, updated_at = $1 WHERE id::text = $2`, mtx.TransactedAt, woID); err != nil {
 			return WOMaterialTransaction{}, WorkOrder{}, 0, err
 		}
 	}
 
 	var totalCost float64
-	_ = tx.QueryRowContext(ctx, `
+	if err := tx.QueryRowContext(ctx, `
 		SELECT GREATEST(0, COALESCE(SUM(CASE
 			WHEN tx_type = 'ISSUE' THEN quantity * unit_cost_snapshot
 			WHEN tx_type = 'RETURN' THEN -quantity * unit_cost_snapshot
 			ELSE 0 END), 0))
-		FROM wo_material_transactions WHERE work_order_id = $1 AND reconciled = TRUE`, woID).Scan(&totalCost)
+		FROM wo_material_transactions WHERE work_order_id::text = $1 AND reconciled = TRUE`, woID).Scan(&totalCost); err != nil {
+		return WOMaterialTransaction{}, WorkOrder{}, 0, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return WOMaterialTransaction{}, WorkOrder{}, 0, err
@@ -845,7 +885,7 @@ func (r *postgresRepository) SubmitWorkOrder(ctx context.Context, woID string, s
 	defer func() { _ = tx.Rollback() }()
 
 	var status string
-	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id = $1 FOR UPDATE`, woID).Scan(&status)
+	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id::text = $1 FOR UPDATE`, woID).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkOrder{}, errNotFound("WORK_ORDER_NOT_FOUND", "Work Order tidak ditemukan.")
 	}
@@ -869,8 +909,8 @@ func (r *postgresRepository) SubmitWorkOrder(ctx context.Context, woID string, s
 		    verified_by = NULL, verified_at = NULL,
 		    work_result = COALESCE($3, work_result),
 		    version = version + 1, updated_at = $2
-		WHERE id = $4`,
-		nullableStr(submittedBy), submittedAt, wr, woID,
+		WHERE id::text = $4`,
+		nullableUUID(submittedBy), submittedAt, wr, woID,
 	); err != nil {
 		return WorkOrder{}, err
 	}
@@ -893,7 +933,7 @@ func (r *postgresRepository) VerifyWorkOrder(ctx context.Context, woID string, a
 
 	var status string
 	var existingVerAt sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT status, verified_at FROM work_orders WHERE id = $1 FOR UPDATE`, woID).Scan(&status, &existingVerAt)
+	err = tx.QueryRowContext(ctx, `SELECT status, verified_at FROM work_orders WHERE id::text = $1 FOR UPDATE`, woID).Scan(&status, &existingVerAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkOrder{}, errNotFound("WORK_ORDER_NOT_FOUND", "Work Order tidak ditemukan.")
 	}
@@ -910,13 +950,13 @@ func (r *postgresRepository) VerifyWorkOrder(ctx context.Context, woID string, a
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE work_orders SET verified_by = $1, verified_at = $2, verifier_notes = $3, version = version + 1, updated_at = $2
-			WHERE id = $4`, nullableStr(verifiedBy), verifiedAt, nullableStr(notes), woID); err != nil {
+			WHERE id::text = $4`, nullableUUID(verifiedBy), verifiedAt, nullableStr(notes), woID); err != nil {
 			return WorkOrder{}, err
 		}
 	} else {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE work_orders SET status = 'REWORK', verified_by = $1, verified_at = NULL, verifier_notes = $2, version = version + 1, updated_at = $3
-			WHERE id = $4`, nullableStr(verifiedBy), notes, verifiedAt, woID); err != nil {
+			WHERE id::text = $4`, nullableUUID(verifiedBy), notes, verifiedAt, woID); err != nil {
 			return WorkOrder{}, err
 		}
 	}
@@ -942,7 +982,7 @@ func (r *postgresRepository) CloseWorkOrderAtomic(ctx context.Context, woID stri
 	var pmSchedID, bdID sql.NullString
 	err = tx.QueryRowContext(ctx, `
 		SELECT status, wo_number, asset_id::text, verified_at, pm_schedule_id::text, breakdown_report_id::text
-		FROM work_orders WHERE id = $1 FOR UPDATE`, woID).Scan(&status, &woNumber, &assetID, &verAt, &pmSchedID, &bdID)
+		FROM work_orders WHERE id::text = $1 FOR UPDATE`, woID).Scan(&status, &woNumber, &assetID, &verAt, &pmSchedID, &bdID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkOrder{}, errNotFound("WORK_ORDER_NOT_FOUND", "Work Order tidak ditemukan.")
 	}
@@ -966,28 +1006,35 @@ func (r *postgresRepository) CloseWorkOrderAtomic(ctx context.Context, woID stri
 		SET status = 'CLOSED', closed_at = $1,
 		    work_result = COALESCE($2, work_result, 'COMPLETED'),
 		    version = version + 1, updated_at = $1
-		WHERE id = $3`, closedAt, wr, woID); err != nil {
+		WHERE id::text = $3`, closedAt, wr, woID); err != nil {
 		return WorkOrder{}, err
 	}
 	if pmSchedID.Valid && pmSchedID.String != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE pm_schedules SET status = 'COMPLETED' WHERE id = $1`, pmSchedID.String); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE pm_schedules SET status = 'COMPLETED' WHERE id::text = $1`, pmSchedID.String); err != nil {
 			return WorkOrder{}, err
 		}
 	}
 	if bdID.Valid && bdID.String != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE breakdown_reports SET status = 'RESOLVED' WHERE id = $1`, bdID.String); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE breakdown_reports SET status = 'RESOLVED' WHERE id::text = $1`, bdID.String); err != nil {
 			return WorkOrder{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE assets SET status = 'ACTIVE', updated_at = $1 WHERE id = $2`, closedAt, assetID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE assets SET status = 'ACTIVE', updated_at = $1 WHERE id::text = $2`, closedAt, assetID); err != nil {
 		return WorkOrder{}, err
 	}
-	// Best-effort immutable audit log entry inside atomic transaction (URS 4.12 & 1.4)
-	_, _ = tx.ExecContext(ctx, `
-		INSERT INTO audit_trails (actor_id, actor_name, actor_role, action, entity_type, entity_id, reference_no, reason, after_data)
-		VALUES ($1, 'CMMS Operator', 'SUPERVISOR', 'CLOSE', 'work_order', $2, $3, 'Penutupan atomik WO (URS 4.12)', '{"status":"CLOSED"}'::jsonb)`,
-		nullableStr(closedBy), woID, woNumber,
-	)
+	// Best-effort immutable audit log entry isolated via SAVEPOINT so a missing actor FK
+	// never poisons the PostgreSQL transaction (SQLSTATE 25P02).
+	if _, spErr := tx.ExecContext(ctx, `SAVEPOINT sp_close_audit`); spErr == nil {
+		if _, auditErr := tx.ExecContext(ctx, `
+			INSERT INTO audit_trails (actor_id, actor_name, actor_role, action, entity_type, entity_id, reference_no, reason, after_data)
+			VALUES ($1, 'CMMS Operator', 'SUPERVISOR', 'CLOSE', 'work_order', $2, $3, 'Penutupan atomik WO (URS 4.12)', '{"status":"CLOSED"}'::jsonb)`,
+			nullableUUID(closedBy), woID, woNumber,
+		); auditErr != nil {
+			_, _ = tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT sp_close_audit`)
+		} else {
+			_, _ = tx.ExecContext(ctx, `RELEASE SAVEPOINT sp_close_audit`)
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return WorkOrder{}, err
@@ -1184,7 +1231,7 @@ func (r *postgresRepository) ReschedulePMSchedule(ctx context.Context, id string
 	defer func() { _ = tx.Rollback() }()
 
 	var status string
-	err = tx.QueryRowContext(ctx, `SELECT status FROM pm_schedules WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	err = tx.QueryRowContext(ctx, `SELECT status FROM pm_schedules WHERE id::text = $1 FOR UPDATE`, id).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PMSchedule{}, errNotFound("PM_SCHEDULE_NOT_FOUND", "Jadwal PM tidak ditemukan.")
 	}
@@ -1198,7 +1245,7 @@ func (r *postgresRepository) ReschedulePMSchedule(ctx context.Context, id string
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE pm_schedules
 		SET planned_date = $1::date, reschedule_reason = $2, rescheduled_by = $3, rescheduled_at = $4, status = 'RESCHEDULED'
-		WHERE id = $5`, newPlannedDate, reason, nullableStr(rescheduledBy), rescheduledAt, id); err != nil {
+		WHERE id::text = $5`, newPlannedDate, reason, nullableUUID(rescheduledBy), rescheduledAt, id); err != nil {
 		return PMSchedule{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1219,7 +1266,7 @@ func (r *postgresRepository) StartPMSchedule(ctx context.Context, scheduleID str
 	defer func() { _ = tx.Rollback() }()
 
 	var status, pmPlanID, assetID string
-	err = tx.QueryRowContext(ctx, `SELECT status, pm_plan_id::text, asset_id::text FROM pm_schedules WHERE id = $1 FOR UPDATE`, scheduleID).Scan(&status, &pmPlanID, &assetID)
+	err = tx.QueryRowContext(ctx, `SELECT status, pm_plan_id::text, asset_id::text FROM pm_schedules WHERE id::text = $1 FOR UPDATE`, scheduleID).Scan(&status, &pmPlanID, &assetID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PMSchedule{}, WorkOrder{}, errNotFound("PM_SCHEDULE_NOT_FOUND", "Jadwal PM tidak ditemukan.")
 	}
@@ -1232,7 +1279,9 @@ func (r *postgresRepository) StartPMSchedule(ctx context.Context, scheduleID str
 	}
 
 	var chkBytes []byte
-	_ = tx.QueryRowContext(ctx, `SELECT COALESCE(checklist_template, '[]'::jsonb) FROM pm_plans WHERE id = $1`, pmPlanID).Scan(&chkBytes)
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(checklist_template, '[]'::jsonb) FROM pm_plans WHERE id::text = $1`, pmPlanID).Scan(&chkBytes); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return PMSchedule{}, WorkOrder{}, err
+	}
 	if len(wo.ChecklistResults) == 0 && len(chkBytes) > 0 {
 		_ = json.Unmarshal(chkBytes, &wo.ChecklistResults)
 	}
@@ -1258,10 +1307,12 @@ func (r *postgresRepository) StartPMSchedule(ctx context.Context, scheduleID str
 	); err != nil {
 		return PMSchedule{}, WorkOrder{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE pm_schedules SET status = 'IN_PROGRESS' WHERE id = $1`, scheduleID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE pm_schedules SET status = 'IN_PROGRESS' WHERE id::text = $1`, scheduleID); err != nil {
 		return PMSchedule{}, WorkOrder{}, err
 	}
-	_, _ = tx.ExecContext(ctx, `UPDATE assets SET status = 'UNDER_MAINTENANCE', updated_at = $1 WHERE id = $2`, wo.UpdatedAt, assetID)
+	if _, err := tx.ExecContext(ctx, `UPDATE assets SET status = 'UNDER_MAINTENANCE', updated_at = $1 WHERE id::text = $2`, wo.UpdatedAt, assetID); err != nil {
+		return PMSchedule{}, WorkOrder{}, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return PMSchedule{}, WorkOrder{}, err
@@ -1416,7 +1467,7 @@ func (r *postgresRepository) SaveInspectionReadings(ctx context.Context, woID st
 	defer func() { _ = tx.Rollback() }()
 
 	var status string
-	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id = $1 FOR UPDATE`, woID).Scan(&status)
+	err = tx.QueryRowContext(ctx, `SELECT status FROM work_orders WHERE id::text = $1 FOR UPDATE`, woID).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkOrder{}, errNotFound("WORK_ORDER_NOT_FOUND", "Work Order inspeksi tidak ditemukan.")
 	}
@@ -1439,8 +1490,8 @@ func (r *postgresRepository) SaveInspectionReadings(ctx context.Context, woID st
 		    work_started_at = COALESCE(work_started_at, $4),
 		    version = version + 1,
 		    updated_at = $4
-		WHERE id = $5`,
-		nullableStr(templateID), string(marshalJSONB(readings, "[]")), string(nextStatus), updatedAt, woID,
+		WHERE id::text = $5`,
+		nullableUUID(templateID), string(marshalJSONB(readings, "[]")), string(nextStatus), updatedAt, woID,
 	); err != nil {
 		return WorkOrder{}, err
 	}
