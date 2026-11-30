@@ -1,11 +1,19 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+)
+
+var (
+	fallbackJWTSecretOnce sync.Once
+	fallbackJWTSecret     string
 )
 
 // Config holds runtime configuration for the CMMS API server.
@@ -19,6 +27,20 @@ type Config struct {
 	LockoutDuration       time.Duration
 	SessionTimeout        time.Duration
 	CORSAllowedOrigins    []string
+
+	// OAuth2 / OIDC SSO pilot configuration (optional, safe defaults)
+	OAuthDefaultRedirectBase       string
+	OAuthEntraEnabled              bool
+	OAuthEntraTenantID             string
+	OAuthEntraClientID             string
+	OAuthEntraClientSecret         string
+	OAuthGoogleEnabled             bool
+	OAuthGoogleClientID            string
+	OAuthGoogleClientSecret        string
+	OAuthCorporateOIDCEnabled      bool
+	OAuthCorporateOIDCIssuer       string
+	OAuthCorporateOIDCClientID     string
+	OAuthCorporateOIDCClientSecret string
 
 	// MinIO / S3-compatible document storage (URS Bab 3 Interfaces)
 	MinIOEndpoint  string // Internal Docker/service endpoint, e.g. minio:9000
@@ -44,6 +66,19 @@ func Load() Config {
 		SessionTimeout:        time.Duration(getEnvInt("SESSION_TIMEOUT_MINUTES", 60)) * time.Minute,
 		CORSAllowedOrigins:    parseCSV(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:3000")),
 
+		OAuthDefaultRedirectBase:       strings.TrimRight(getEnv("OAUTH_REDIRECT_BASE", "http://localhost:3000"), "/"),
+		OAuthEntraEnabled:              getEnvBool("OAUTH_ENTRA_ENABLED", true),
+		OAuthEntraTenantID:             getEnv("OAUTH_ENTRA_TENANT_ID", "bintangtoedjoe-pilot-tenant"),
+		OAuthEntraClientID:             getEnv("OAUTH_ENTRA_CLIENT_ID", "cmms-bt-pulogadung-pilot"),
+		OAuthEntraClientSecret:         strings.TrimSpace(os.Getenv("OAUTH_ENTRA_CLIENT_SECRET")),
+		OAuthGoogleEnabled:             getEnvBool("OAUTH_GOOGLE_ENABLED", true),
+		OAuthGoogleClientID:            getEnv("OAUTH_GOOGLE_CLIENT_ID", "cmms-bt-google-pilot.apps.googleusercontent.com"),
+		OAuthGoogleClientSecret:        strings.TrimSpace(os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")),
+		OAuthCorporateOIDCEnabled:      getEnvBool("OAUTH_CORPORATE_OIDC_ENABLED", false),
+		OAuthCorporateOIDCIssuer:       strings.TrimRight(getEnv("OAUTH_CORPORATE_OIDC_ISSUER", "https://sso.bintangtoedjoe.internal/realms/cmms"), "/"),
+		OAuthCorporateOIDCClientID:     getEnv("OAUTH_CORPORATE_OIDC_CLIENT_ID", "cmms-pulogadung"),
+		OAuthCorporateOIDCClientSecret: strings.TrimSpace(os.Getenv("OAUTH_CORPORATE_OIDC_CLIENT_SECRET")),
+
 		MinIOEndpoint:  strings.TrimSpace(os.Getenv("MINIO_ENDPOINT")),
 		MinIOPublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("MINIO_PUBLIC_URL")), "/"),
 		MinIOAccessKey: strings.TrimSpace(accessKey),
@@ -51,6 +86,23 @@ func Load() Config {
 		MinIOBucket:    getEnv("MINIO_BUCKET", "cmms-documents"),
 		MinIOUseSSL:    getEnvBool("MINIO_USE_SSL", false),
 	}
+}
+
+// EffectiveJWTSecret returns JWTSecret when configured, or an ephemeral process-local
+// random 256-bit key for isolated unit tests and local pilot runs without .env.
+func (c Config) EffectiveJWTSecret() string {
+	if c.JWTSecret != "" {
+		return c.JWTSecret
+	}
+	fallbackJWTSecretOnce.Do(func() {
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			fallbackJWTSecret = "cmms-bintang-toedjoe-pulogadung-pilot-jwt-fallback-key"
+			return
+		}
+		fallbackJWTSecret = hex.EncodeToString(buf)
+	})
+	return fallbackJWTSecret
 }
 
 // Validate enforces fail-fast checks so weak or missing secrets are caught at startup.
