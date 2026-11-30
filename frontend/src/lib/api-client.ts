@@ -15,12 +15,19 @@ export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api/v1";
 }
 
-export async function apiFetch<T>(
+export interface ApiFetchResult<T> {
+  status: number;
+  envelope: ApiEnvelope<T>;
+}
+
+export async function apiFetchWithStatus<T>(
   path: string,
   options?: RequestInit & { idempotencyKey?: string }
-): Promise<ApiEnvelope<T>> {
+): Promise<ApiFetchResult<T>> {
   const headers = new Headers(options?.headers);
-  headers.set("Content-Type", "application/json");
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   if (options?.idempotencyKey) {
     headers.set("Idempotency-Key", options.idempotencyKey);
   }
@@ -29,12 +36,40 @@ export async function apiFetch<T>(
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
 
   const res = await fetch(`${baseUrl}${normalizedPath}`, {
+    credentials: "include",
     ...options,
     headers,
     cache: "no-store",
   });
 
-  return (await res.json()) as ApiEnvelope<T>;
+  const fallbackMeta = { timestamp_wib: new Date().toISOString() };
+  try {
+    const body = (await res.json()) as ApiEnvelope<T>;
+    return { status: res.status, envelope: body };
+  } catch {
+    return {
+      status: res.status,
+      envelope: {
+        success: false,
+        error: {
+          code: res.status === 404 ? "ENDPOINT_NOT_READY" : "INVALID_RESPONSE",
+          message:
+            res.status === 404
+              ? "Layanan autentikasi backend belum tersedia di server."
+              : "Server mengembalikan respons yang tidak dapat diproses.",
+        },
+        meta: fallbackMeta,
+      },
+    };
+  }
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options?: RequestInit & { idempotencyKey?: string }
+): Promise<ApiEnvelope<T>> {
+  const { envelope } = await apiFetchWithStatus<T>(path, options);
+  return envelope;
 }
 
 /**
