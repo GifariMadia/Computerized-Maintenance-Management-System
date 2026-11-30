@@ -23,6 +23,9 @@ type DashboardFilter struct {
 	Shift         string
 }
 
+// validDivisions lists the 4 canonical divisions currently seeded in cmms_db.
+// Input validation only — NOT an authorization boundary (Track 1 RBAC / T2-35-04).
+// Dynamic/DB-backed division lookup (e.g. PROJECT, WORKSHOP) awaits Migration 005 approval.
 var validDivisions = map[string]bool{
 	string(domain.DivisionMaintenance): true,
 	string(domain.DivisionUtility):     true,
@@ -48,12 +51,32 @@ var validWOStatuses = map[string]bool{
 	string(domain.WOCancelled):           true,
 }
 
+func validateDivisionParam(rawValues []string, present bool) (string, string) {
+	if !present {
+		return "", ""
+	}
+	if len(rawValues) > 1 {
+		return "", "parameter divisi tidak boleh lebih dari satu"
+	}
+	normalized := strings.ToUpper(strings.TrimSpace(rawValues[0]))
+	if normalized == "" {
+		return "", "divisi tidak boleh kosong (gunakan MAINTENANCE, UTILITY, BUILDING, atau SPARE_PART)"
+	}
+	if !validDivisions[normalized] {
+		return "", "divisi tidak valid (gunakan MAINTENANCE, UTILITY, BUILDING, atau SPARE_PART)"
+	}
+	return normalized, ""
+}
+
 func parseFilter(r *http.Request) (DashboardFilter, map[string]string) {
 	q := r.URL.Query()
+	divValues, hasDivision := q["division"]
+	division, divErr := validateDivisionParam(divValues, hasDivision)
+
 	f := DashboardFilter{
 		DateFrom:      strings.TrimSpace(q.Get("from")),
 		DateTo:        strings.TrimSpace(q.Get("to")),
-		Division:      strings.ToUpper(strings.TrimSpace(q.Get("division"))),
+		Division:      division,
 		Area:          strings.TrimSpace(q.Get("area")),
 		Line:          strings.TrimSpace(q.Get("line")),
 		AssetCategory: strings.TrimSpace(q.Get("asset_category")),
@@ -87,8 +110,8 @@ func parseFilter(r *http.Request) (DashboardFilter, map[string]string) {
 		fields["from"] = "tanggal mulai tidak boleh lebih besar dari tanggal akhir"
 	}
 
-	if f.Division != "" && !validDivisions[f.Division] {
-		fields["division"] = "divisi tidak valid (gunakan MAINTENANCE, UTILITY, BUILDING, atau SPARE_PART)"
+	if divErr != "" {
+		fields["division"] = divErr
 	}
 	if f.WOType != "" && !validWOTypes[f.WOType] {
 		fields["wo_type"] = "jenis WO tidak valid (gunakan BREAKDOWN, PREVENTIVE, INSPECTION, atau CORRECTIVE)"
