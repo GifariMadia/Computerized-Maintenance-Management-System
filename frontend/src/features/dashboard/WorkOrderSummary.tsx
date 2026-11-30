@@ -26,12 +26,17 @@ export function WorkOrderSummary({ state, onRetry }: WorkOrderSummaryProps) {
     state.status === "ERROR" || state.status === "DATA_UNAVAILABLE";
   const hasConfirmedData = !isLoading && !isUnavailableOrError;
 
-  const totalWOs = hasConfirmedData
-    ? woItems.reduce((sum, item) => sum + (item.count ?? 0), 0)
-    : null;
-  const totalAssets = hasConfirmedData
-    ? assetItems.reduce((sum, item) => sum + (item.count ?? 0), 0)
-    : null;
+  const allWOCountsValid = woItems.every((item) => item.count !== null);
+  const allAssetCountsValid = assetItems.every((item) => item.count !== null);
+
+  const totalWOs =
+    hasConfirmedData && allWOCountsValid
+      ? woItems.reduce((sum, item) => sum + (item.count ?? 0), 0)
+      : null;
+  const totalAssets =
+    hasConfirmedData && allAssetCountsValid
+      ? assetItems.reduce((sum, item) => sum + (item.count ?? 0), 0)
+      : null;
 
   return (
     <section
@@ -132,9 +137,9 @@ export function WorkOrderSummary({ state, onRetry }: WorkOrderSummaryProps) {
                   barClass: "bg-slate-500",
                   dotClass: "bg-slate-400",
                 };
-                const count = item.count ?? 0;
+                const count = item.count;
                 const pct =
-                  totalAssets !== null && totalAssets > 0
+                  totalAssets !== null && totalAssets > 0 && count !== null
                     ? Math.round((count / totalAssets) * 100)
                     : 0;
 
@@ -154,17 +159,26 @@ export function WorkOrderSummary({ state, onRetry }: WorkOrderSummaryProps) {
                         {meta.label}
                       </span>
                       <span className="text-xs font-semibold text-slate-900 tabular-nums">
-                        {formatNumericOnly(count)}{" "}
-                        <span className="font-normal text-slate-500">
-                          ({pct}%)
-                        </span>
+                        {count !== null ? formatNumericOnly(count) : "—"}
+                        {count !== null && (
+                          <>
+                            {" "}
+                            <span className="font-normal text-slate-500">
+                              ({pct}%)
+                            </span>
+                          </>
+                        )}
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                       <div
                         className={`h-full rounded-full ${meta.barClass}`}
                         style={{
-                          width: `${Math.max(pct, count > 0 ? 3 : 0)}%`,
+                          width: `${
+                            count !== null
+                              ? Math.max(pct, count > 0 ? 3 : 0)
+                              : 0
+                          }%`,
                         }}
                       />
                     </div>
