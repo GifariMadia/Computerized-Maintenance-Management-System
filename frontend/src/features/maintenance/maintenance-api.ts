@@ -2,6 +2,7 @@ import { apiFetchWithStatus } from "@/lib/api-client";
 import type { WorkOrderStatus } from "@/lib/types";
 import {
   classifyInspectionValue,
+  isValidUuid,
   normalizeClassification,
   type BreakdownReport,
   type CloseWorkOrderInput,
@@ -219,9 +220,15 @@ function normalizeWorkOrder(raw: WorkOrder): WorkOrder {
     other_cost: raw.other_cost ?? 0,
     version: raw.version ?? 1,
     inspection_readings: readings,
-    eta_history: raw.eta_history ?? [],
-    shift_logs: raw.shift_logs ?? [],
-    material_transactions: raw.material_transactions ?? [],
+    eta_history: Array.isArray(raw.eta_history)
+      ? raw.eta_history
+      : raw.eta_history
+        ? [raw.eta_history as unknown as WOEtaHistory]
+        : [],
+    shift_logs: Array.isArray(raw.shift_logs) ? raw.shift_logs : [],
+    material_transactions: Array.isArray(raw.material_transactions)
+      ? raw.material_transactions
+      : [],
   };
 }
 
@@ -237,10 +244,47 @@ function normalizeBreakdown(raw: BreakdownReport): BreakdownReport {
   };
 }
 
-function normalizePMSchedule(raw: PMSchedule): PMSchedule {
+function normalizePMPlan(raw: PMPlan): PMPlan {
   const asset = findAssetMeta(raw.asset_id);
+  const rawChecklist: unknown[] = Array.isArray(raw.checklist_template)
+    ? (raw.checklist_template as unknown[])
+    : [];
+  const checklist_template = rawChecklist
+    .map((entry) => {
+      if (typeof entry === "string") return entry;
+      if (entry && typeof entry === "object") {
+        const obj = entry as {
+          code?: string;
+          task?: string;
+          label?: string;
+          item?: string;
+        };
+        const text = obj.task ?? obj.label ?? obj.item ?? "";
+        if (obj.code && text) return `${obj.code}: ${text}`;
+        return text || obj.code || "";
+      }
+      return "";
+    })
+    .filter(Boolean);
+
   return {
     ...raw,
+    asset_code: raw.asset_code ?? asset?.asset_code,
+    asset_name: raw.asset_name ?? asset?.name,
+    checklist_template,
+    standard_materials: Array.isArray(raw.standard_materials)
+      ? raw.standard_materials
+      : [],
+  };
+}
+
+function normalizePMSchedule(raw: PMSchedule): PMSchedule {
+  const asset = findAssetMeta(raw.asset_id);
+  const resolvedTitle = raw.plan_title ?? raw.pm_plan_title;
+  return {
+    ...raw,
+    plan_title: resolvedTitle,
+    pm_plan_title: raw.pm_plan_title ?? resolvedTitle,
     asset_code: raw.asset_code ?? asset?.asset_code,
     asset_name: raw.asset_name ?? asset?.name,
     area_name: raw.area_name ?? asset?.area_name,
@@ -286,8 +330,10 @@ export async function fetchMaintenanceBootstrap(): Promise<MaintenanceBootstrapD
         pmPlanRes.status >= 200 &&
         pmPlanRes.status < 300 &&
         pmPlanRes.envelope.success
-          ? extractListItems<PMPlan>(pmPlanRes.envelope.data)
-          : pilotStore.pmPlans;
+          ? extractListItems<PMPlan>(pmPlanRes.envelope.data).map(
+              normalizePMPlan
+            )
+          : pilotStore.pmPlans.map(normalizePMPlan);
       const pmSchedules =
         pmSchedRes.status >= 200 &&
         pmSchedRes.status < 300 &&
@@ -518,13 +564,17 @@ export async function createBreakdownReport(
 export async function createWorkOrder(
   input: CreateWorkOrderInput
 ): Promise<ApiActionResult<WorkOrder>> {
+  const livePayload: CreateWorkOrderInput = {
+    ...input,
+    division_id: isValidUuid(input.division_id) ? input.division_id : undefined,
+  };
   try {
     const { status, envelope } = await apiFetchWithStatus<WorkOrder>(
       "/work-orders",
       {
         method: "POST",
         idempotencyKey: generateIdempotencyKey("create-wo"),
-        body: JSON.stringify(input),
+        body: JSON.stringify(livePayload),
       }
     );
     if (status >= 200 && status < 300 && envelope.success && envelope.data) {
@@ -619,11 +669,17 @@ export async function createWorkOrder(
 export async function updateWorkOrderEta(
   workOrderId: string,
   input: UpdateEtaInput
-): Promise<ApiActionResult<{ work_order: WorkOrder; eta_history: WOEtaHistory[] }>> {
+): Promise<
+  ApiActionResult<{
+    work_order: WorkOrder;
+    eta_entry?: WOEtaHistory;
+    eta_history?: WOEtaHistory[];
+  }>
+> {
   try {
     const { status, envelope } = await apiFetchWithStatus<{
       work_order: WorkOrder;
-      eta_history: WOEtaHistory[];
+      eta_history?: WOEtaHistory | WOEtaHistory[] | null;
     }>(`/work-orders/${encodeURIComponent(workOrderId)}/eta`, {
       method: "PATCH",
       idempotencyKey: generateIdempotencyKey("wo-eta"),
@@ -634,14 +690,39 @@ export async function updateWorkOrderEta(
     });
     if (status >= 200 && status < 300 && envelope.success && envelope.data) {
       const normalized = normalizeWorkOrder(envelope.data.work_order);
-      normalized.eta_history =
-        envelope.data.eta_history ?? normalized.eta_history ?? [];
+      const rawHistory = envelope.data.eta_history;
+      if (Array.isArray(rawHistory)) {
+        normalized.eta_history = rawHistory;
+        return {
+          ok: true,
+          source: "live",
+          data: {
+            work_order: normalized,
+            eta_history: rawHistory,
+          },
+        };
+      }
+      if (rawHistory && typeof rawHistory === "object") {
+        const entry: WOEtaHistory = {
+          ...rawHistory,
+          updated_by_name:
+            rawHistory.updated_by_name ??
+            findPersonnelName(rawHistory.updated_by),
+        };
+        return {
+          ok: true,
+          source: "live",
+          data: {
+            work_order: normalized,
+            eta_entry: entry,
+          },
+        };
+      }
       return {
         ok: true,
         source: "live",
         data: {
           work_order: normalized,
-          eta_history: normalized.eta_history,
         },
       };
     }

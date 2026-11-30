@@ -5,12 +5,13 @@ import { formatWIB } from "@/lib/api-client";
 import {
   localWibInputToIso,
   toLocalDateTimeInputValue,
+  type AssetReference,
   type BreakdownReport,
   type CreateBreakdownInput,
   type OperatingCondition,
   type WorkOrderPriority,
 } from "./maintenance-types";
-import { PILOT_ASSETS, PILOT_PERSONNEL } from "./pilot-seed";
+import { PILOT_PERSONNEL } from "./pilot-seed";
 import {
   BREAKDOWN_STATUS_META,
   K3HazardBadge,
@@ -21,6 +22,7 @@ import {
 
 interface BreakdownTabProps {
   breakdowns: BreakdownReport[];
+  assets: AssetReference[];
   busy: boolean;
   onCreateBreakdown: (input: CreateBreakdownInput) => Promise<boolean>;
   onCreateWOFromBreakdown: (bd: BreakdownReport) => Promise<void>;
@@ -29,6 +31,7 @@ interface BreakdownTabProps {
 
 export function BreakdownTab({
   breakdowns,
+  assets,
   busy,
   onCreateBreakdown,
   onCreateWOFromBreakdown,
@@ -38,7 +41,10 @@ export function BreakdownTab({
   const [onlyK3, setOnlyK3] = useState(false);
 
   // Form state
-  const [assetId, setAssetId] = useState(PILOT_ASSETS[0].id);
+  const [selectedAssetId, setSelectedAssetId] = useState<string>("");
+  const effectiveAssetId = assets.some((a) => a.id === selectedAssetId)
+    ? selectedAssetId
+    : (assets[0]?.id ?? "");
   const [workRequestRef, setWorkRequestRef] = useState("");
   const [symptom, setSymptom] = useState("");
   const [problemCategory, setProblemCategory] = useState("Mekanikal");
@@ -89,7 +95,7 @@ export function BreakdownTab({
     }
 
     const ok = await onCreateBreakdown({
-      asset_id: assetId,
+      asset_id: effectiveAssetId,
       work_request_ref: workRequestRef.trim() || undefined,
       symptom: symptom.trim(),
       problem_category: problemCategory,
@@ -363,11 +369,11 @@ export function BreakdownTab({
                 </label>
                 <select
                   id="bd-asset"
-                  value={assetId}
-                  onChange={(e) => setAssetId(e.target.value)}
+                  value={effectiveAssetId}
+                  onChange={(e) => setSelectedAssetId(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                 >
-                  {PILOT_ASSETS.map((a) => (
+                  {assets.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.asset_code} — {a.name} ({a.area_name})
                     </option>

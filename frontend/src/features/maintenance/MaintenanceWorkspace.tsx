@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatWIB } from "@/lib/api-client";
 import { BreakdownTab } from "./BreakdownTab";
 import { InspectionAndPartsTab } from "./InspectionAndPartsTab";
@@ -23,26 +23,28 @@ import {
   verifyWorkOrder,
   type DataSourceMode,
 } from "./maintenance-api";
-import type {
-  BreakdownReport,
-  CloseWorkOrderInput,
-  CreateBreakdownInput,
-  CreateShiftLogInput,
-  CreateWorkOrderInput,
-  InspectionTemplate,
-  PMPlan,
-  PMSchedule,
-  ReconcileMaterialInput,
-  RequestMaterialInput,
-  ReschedulePMInput,
-  SparePartItem,
-  SubmitInspectionReadingsInput,
-  SubmitWorkOrderInput,
-  UpdateEtaInput,
-  UpdateExecutionInput,
-  VerifyWorkOrderInput,
-  WOMaterialTransaction,
-  WorkOrder,
+import {
+  isValidUuid,
+  type AssetReference,
+  type BreakdownReport,
+  type CloseWorkOrderInput,
+  type CreateBreakdownInput,
+  type CreateShiftLogInput,
+  type CreateWorkOrderInput,
+  type InspectionTemplate,
+  type PMPlan,
+  type PMSchedule,
+  type ReconcileMaterialInput,
+  type RequestMaterialInput,
+  type ReschedulePMInput,
+  type SparePartItem,
+  type SubmitInspectionReadingsInput,
+  type SubmitWorkOrderInput,
+  type UpdateEtaInput,
+  type UpdateExecutionInput,
+  type VerifyWorkOrderInput,
+  type WOMaterialTransaction,
+  type WorkOrder,
 } from "./maintenance-types";
 import { PILOT_ASSETS } from "./pilot-seed";
 import { PreventiveMaintenanceTab } from "./PreventiveMaintenanceTab";
@@ -82,6 +84,61 @@ export function MaintenanceWorkspace() {
   const selectedWorkOrder = selectedWoId
     ? (workOrders.find((w) => w.id === selectedWoId) ?? null)
     : null;
+
+  // Derive selectable assets from loaded live records (falling back to PILOT_ASSETS)
+  const availableAssets = useMemo<AssetReference[]>(() => {
+    if (sourceMode === "pilot") return PILOT_ASSETS;
+    const byId = new Map<string, AssetReference>();
+    const addAsset = (candidate: {
+      asset_id?: string | null;
+      asset_code?: string;
+      asset_name?: string;
+      division_id?: string;
+      division_code?: AssetReference["division_code"];
+      area_name?: string;
+    }) => {
+      const id = candidate.asset_id?.trim();
+      if (!id) return;
+      const existing = byId.get(id);
+      if (existing) {
+        if (!existing.division_id && candidate.division_id) {
+          existing.division_id = candidate.division_id;
+        }
+        if (existing.asset_code === id && candidate.asset_code) {
+          existing.asset_code = candidate.asset_code;
+        }
+        if (existing.name === "Aset Engineering" && candidate.asset_name) {
+          existing.name = candidate.asset_name;
+        }
+        return;
+      }
+      byId.set(id, {
+        id,
+        asset_code: candidate.asset_code ?? id,
+        name: candidate.asset_name ?? "Aset Engineering",
+        asset_type: "PRODUCTION_MACHINE",
+        division_id: candidate.division_id ?? "",
+        division_code: candidate.division_code ?? "MAINTENANCE",
+        area_name: candidate.area_name ?? "Site Pulogadung",
+      });
+    };
+
+    for (const wo of workOrders) addAsset(wo);
+    for (const bd of breakdowns) addAsset(bd);
+    for (const ps of pmSchedules) addAsset(ps);
+    for (const pp of pmPlans) addAsset(pp);
+    for (const tpl of inspectionTemplates) addAsset(tpl);
+
+    const derived = Array.from(byId.values());
+    return derived.length > 0 ? derived : PILOT_ASSETS;
+  }, [
+    sourceMode,
+    workOrders,
+    breakdowns,
+    pmSchedules,
+    pmPlans,
+    inspectionTemplates,
+  ]);
 
   const loadBootstrap = useCallback(async (showNotice = false) => {
     setLoading(true);
@@ -218,13 +275,40 @@ export function MaintenanceWorkspace() {
       return false;
     }
     setSourceMode(res.source);
-    upsertWorkOrder({
-      ...res.data.work_order,
-      eta_history: res.data.eta_history,
-    });
+    const { work_order, eta_entry, eta_history } = res.data;
+    setWorkOrders((prev) =>
+      prev.map((w) => {
+        if (w.id !== work_order.id) return w;
+        const existingHistory = Array.isArray(w.eta_history)
+          ? w.eta_history
+          : [];
+        const mergedHistory = Array.isArray(eta_history)
+          ? eta_history
+          : eta_entry
+            ? [
+                eta_entry,
+                ...existingHistory.filter((item) => item.id !== eta_entry.id),
+              ]
+            : existingHistory;
+        return {
+          ...w,
+          ...work_order,
+          eta_history: mergedHistory,
+          shift_logs:
+            work_order.shift_logs && work_order.shift_logs.length > 0
+              ? work_order.shift_logs
+              : w.shift_logs,
+          material_transactions:
+            work_order.material_transactions &&
+            work_order.material_transactions.length > 0
+              ? work_order.material_transactions
+              : w.material_transactions,
+        };
+      })
+    );
     setBanner({
       tone: "success",
-      text: `ETA ${res.data.work_order.wo_number} diperbarui & tercatat di riwayat audit.`,
+      text: `ETA ${work_order.wo_number} diperbarui & tercatat di riwayat audit.`,
     });
     return true;
   };
@@ -396,12 +480,14 @@ export function MaintenanceWorkspace() {
   };
 
   const handleCreateWOFromBreakdown = async (bd: BreakdownReport) => {
-    const asset = PILOT_ASSETS.find((a) => a.id === bd.asset_id);
+    const asset = availableAssets.find((a) => a.id === bd.asset_id);
     setBusy(true);
     const res = await createWorkOrder({
       wo_type: "BREAKDOWN",
       asset_id: bd.asset_id,
-      division_id: asset?.division_id ?? "div-maintenance",
+      division_id: isValidUuid(asset?.division_id)
+        ? asset?.division_id
+        : undefined,
       priority: bd.priority,
       breakdown_report_id: bd.id,
       downtime_type: "UNPLANNED",
@@ -766,6 +852,7 @@ export function MaintenanceWorkspace() {
           {activeTab === "work-orders" && (
             <WorkOrdersTab
               workOrders={workOrders}
+              assets={availableAssets}
               busy={busy}
               onSelectWO={(wo) => void handleOpenWorkOrder(wo)}
               onCreateWO={handleCreateWO}
@@ -775,6 +862,7 @@ export function MaintenanceWorkspace() {
           {activeTab === "breakdowns" && (
             <BreakdownTab
               breakdowns={breakdowns}
+              assets={availableAssets}
               busy={busy}
               onCreateBreakdown={handleCreateBreakdown}
               onCreateWOFromBreakdown={handleCreateWOFromBreakdown}

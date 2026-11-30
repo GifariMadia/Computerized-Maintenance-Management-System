@@ -90,8 +90,8 @@ export interface WOShiftLog {
 export interface InspectionParameterSpec {
   param_name: string;
   unit: string;
-  normal_min: number;
-  normal_max: number;
+  normal_min?: number | null;
+  normal_max?: number | null;
   warning_min?: number | null;
   warning_max?: number | null;
   critical_min?: number | null;
@@ -202,6 +202,7 @@ export interface PMSchedule {
   id: string;
   pm_plan_id: string;
   plan_title?: string;
+  pm_plan_title?: string;
   asset_id: string;
   asset_code?: string;
   asset_name?: string;
@@ -293,7 +294,7 @@ export interface CreateBreakdownInput {
 export interface CreateWorkOrderInput {
   wo_type: WorkOrderType;
   asset_id: string;
-  division_id: string;
+  division_id?: string;
   priority: WorkOrderPriority;
   breakdown_report_id?: string;
   pm_schedule_id?: string;
@@ -400,9 +401,18 @@ export interface InspectionSubmitResult {
   readings: InspectionReading[];
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value?: string | null): boolean {
+  return Boolean(value && UUID_REGEX.test(value.trim()));
+}
+
 /**
  * Automatically classify a numeric field inspection measurement against
- * template parameter thresholds (URS 4.7: Normal / Peringatan / Kritis).
+ * template parameter thresholds (URS 4.7: Normal / Peringatan / Kritis),
+ * mirroring backend EvaluateReading semantics for both symmetric and
+ * band-style upper/lower threshold parameters.
  */
 export function classifyInspectionValue(
   value: number,
@@ -410,38 +420,73 @@ export function classifyInspectionValue(
 ): InspectionClassification {
   if (Number.isNaN(value)) return "NORMAL";
 
-  // Check critical bounds first
-  if (
-    (spec.critical_min !== undefined &&
-      spec.critical_min !== null &&
-      value <= spec.critical_min) ||
-    (spec.critical_max !== undefined &&
-      spec.critical_max !== null &&
-      value >= spec.critical_max)
-  ) {
-    return "KRITIS";
-  }
+  const hasNormalMin =
+    spec.normal_min !== undefined && spec.normal_min !== null;
+  const hasNormalMax =
+    spec.normal_max !== undefined && spec.normal_max !== null;
+  const hasWarnMin =
+    spec.warning_min !== undefined && spec.warning_min !== null;
+  const hasWarnMax =
+    spec.warning_max !== undefined && spec.warning_max !== null;
+  const hasCritMin =
+    spec.critical_min !== undefined && spec.critical_min !== null;
+  const hasCritMax =
+    spec.critical_max !== undefined && spec.critical_max !== null;
 
-  // Within normal band
-  if (value >= spec.normal_min && value <= spec.normal_max) {
+  // 1. Check Normal band first so upper-band critical_min (e.g. >= 7.1)
+  // never falsely triggers on normal values (e.g. 1.5).
+  if (
+    (!hasNormalMin || value >= spec.normal_min!) &&
+    (!hasNormalMax || value <= spec.normal_max!)
+  ) {
     return "NORMAL";
   }
 
-  // Within explicit warning bounds (if defined)
-  const belowWarningMin =
-    spec.warning_min !== undefined &&
-    spec.warning_min !== null &&
-    value < spec.warning_min;
-  const aboveWarningMax =
-    spec.warning_max !== undefined &&
-    spec.warning_max !== null &&
-    value > spec.warning_max;
-
-  if (belowWarningMin || aboveWarningMax) {
-    return "KRITIS";
+  // 2. High-side breach (value > normal_max)
+  if (hasNormalMax && value > spec.normal_max!) {
+    if (
+      hasCritMin &&
+      spec.critical_min! >= spec.normal_max! &&
+      value >= spec.critical_min!
+    ) {
+      return "KRITIS";
+    }
+    if (
+      hasCritMax &&
+      spec.critical_max! >= spec.normal_max! &&
+      value >= spec.critical_max!
+    ) {
+      return "KRITIS";
+    }
+    if (hasWarnMax && value > spec.warning_max!) {
+      return "KRITIS";
+    }
+    return "PERINGATAN";
   }
 
-  return "PERINGATAN";
+  // 3. Low-side breach (value < normal_min)
+  if (hasNormalMin && value < spec.normal_min!) {
+    if (
+      hasCritMax &&
+      spec.critical_max! <= spec.normal_min! &&
+      value <= spec.critical_max!
+    ) {
+      return "KRITIS";
+    }
+    if (
+      hasCritMin &&
+      spec.critical_min! <= spec.normal_min! &&
+      value <= spec.critical_min!
+    ) {
+      return "KRITIS";
+    }
+    if (hasWarnMin && value < spec.warning_min!) {
+      return "KRITIS";
+    }
+    return "PERINGATAN";
+  }
+
+  return "NORMAL";
 }
 
 /**

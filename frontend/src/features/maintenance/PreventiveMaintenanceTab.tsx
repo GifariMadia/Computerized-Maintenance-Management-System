@@ -211,6 +211,7 @@ export function PreventiveMaintenanceTab({
 
                     <p className="text-sm font-bold text-slate-900">
                       {sched.plan_title ??
+                        sched.pm_plan_title ??
                         plan?.title ??
                         "Jadwal Preventive Maintenance"}
                     </p>
@@ -385,7 +386,9 @@ export function PreventiveMaintenanceTab({
 
               <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
                 <p className="font-semibold text-slate-900">
-                  {rescheduleTarget.plan_title}
+                  {rescheduleTarget.plan_title ??
+                    rescheduleTarget.pm_plan_title ??
+                    "Jadwal Preventive Maintenance"}
                 </p>
                 <p className="mt-1 font-mono-tabular text-[11px]">
                   Jadwal Awal:{" "}

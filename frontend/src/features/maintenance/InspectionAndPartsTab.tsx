@@ -52,12 +52,72 @@ function buildDraftsForTemplate(
   tpl?: InspectionTemplate | null
 ): ReadingDraft[] {
   if (!tpl) return [];
-  return tpl.parameters.map((p) => ({
-    param_name: p.param_name,
-    unit: p.unit,
-    rawValue: String(Number(((p.normal_min + p.normal_max) / 2).toFixed(1))),
-    notes: "",
-  }));
+  return tpl.parameters.map((p) => {
+    const hasMin = p.normal_min !== undefined && p.normal_min !== null;
+    const hasMax = p.normal_max !== undefined && p.normal_max !== null;
+    const initialVal =
+      hasMin && hasMax
+        ? Number(((p.normal_min! + p.normal_max!) / 2).toFixed(1))
+        : hasMax
+          ? Number((p.normal_max! * 0.7).toFixed(1))
+          : hasMin
+            ? p.normal_min!
+            : 0;
+    return {
+      param_name: p.param_name,
+      unit: p.unit,
+      rawValue: String(initialVal),
+      notes: "",
+    };
+  });
+}
+
+function formatParameterThresholds(
+  spec: InspectionTemplate["parameters"][number]
+): string {
+  const parts: string[] = [];
+  const hasMin = spec.normal_min !== undefined && spec.normal_min !== null;
+  const hasMax = spec.normal_max !== undefined && spec.normal_max !== null;
+
+  if (hasMin && hasMax) {
+    parts.push(`Normal: ${spec.normal_min}–${spec.normal_max} ${spec.unit}`);
+  } else if (hasMax) {
+    parts.push(`Normal: ≤ ${spec.normal_max} ${spec.unit}`);
+  } else if (hasMin) {
+    parts.push(`Normal: ≥ ${spec.normal_min} ${spec.unit}`);
+  }
+
+  if (spec.warning_max !== undefined && spec.warning_max !== null) {
+    parts.push(`Peringatan ≤ ${spec.warning_max}`);
+  } else if (spec.warning_min !== undefined && spec.warning_min !== null) {
+    parts.push(`Peringatan ≥ ${spec.warning_min}`);
+  }
+
+  const critUpper =
+    spec.critical_max !== undefined && spec.critical_max !== null
+      ? spec.critical_max
+      : spec.critical_min !== undefined &&
+          spec.critical_min !== null &&
+          (!hasMax || spec.critical_min >= spec.normal_max!)
+        ? spec.critical_min
+        : null;
+
+  const critLower =
+    spec.critical_min !== undefined &&
+    spec.critical_min !== null &&
+    hasMin &&
+    spec.critical_min <= spec.normal_min!
+      ? spec.critical_min
+      : null;
+
+  if (critUpper !== null) {
+    parts.push(`Kritis ≥ ${critUpper}`);
+  }
+  if (critLower !== null) {
+    parts.push(`Kritis ≤ ${critLower}`);
+  }
+
+  return parts.join(" · ");
 }
 
 export function InspectionAndPartsTab({
@@ -347,16 +407,7 @@ export function InspectionAndPartsTab({
                       </p>
                       {spec && (
                         <p className="text-[11px] text-slate-500 font-mono-tabular mt-0.5">
-                          Normal: {spec.normal_min}–{spec.normal_max}{" "}
-                          {spec.unit}
-                          {spec.warning_max !== null &&
-                          spec.warning_max !== undefined
-                            ? ` · Peringatan ≤ ${spec.warning_max}`
-                            : ""}
-                          {spec.critical_max !== null &&
-                          spec.critical_max !== undefined
-                            ? ` · Kritis ≥ ${spec.critical_max}`
-                            : ""}
+                          {formatParameterThresholds(spec)}
                         </p>
                       )}
                     </div>

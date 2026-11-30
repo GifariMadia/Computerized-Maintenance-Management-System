@@ -4,14 +4,16 @@ import { useMemo, useState, type FormEvent } from "react";
 import { formatWIB } from "@/lib/api-client";
 import type { WorkOrderStatus } from "@/lib/types";
 import {
+  isValidUuid,
   localWibInputToIso,
   toLocalDateTimeInputValue,
+  type AssetReference,
   type CreateWorkOrderInput,
   type WorkOrder,
   type WorkOrderPriority,
   type WorkOrderType,
 } from "./maintenance-types";
-import { PILOT_ASSETS, PILOT_PERSONNEL } from "./pilot-seed";
+import { PILOT_PERSONNEL } from "./pilot-seed";
 import {
   K3HazardBadge,
   PriorityBadge,
@@ -22,6 +24,7 @@ import {
 
 interface WorkOrdersTabProps {
   workOrders: WorkOrder[];
+  assets: AssetReference[];
   busy: boolean;
   onSelectWO: (wo: WorkOrder) => void;
   onCreateWO: (input: CreateWorkOrderInput) => Promise<boolean>;
@@ -62,6 +65,7 @@ const KPI_STATUSES: Array<{
 
 export function WorkOrdersTab({
   workOrders,
+  assets,
   busy,
   onSelectWO,
   onCreateWO,
@@ -76,7 +80,10 @@ export function WorkOrdersTab({
 
   // Create WO modal state
   const [woType, setWoType] = useState<WorkOrderType>("CORRECTIVE");
-  const [assetId, setAssetId] = useState(PILOT_ASSETS[0].id);
+  const [selectedAssetId, setSelectedAssetId] = useState<string>("");
+  const effectiveAssetId = assets.some((a) => a.id === selectedAssetId)
+    ? selectedAssetId
+    : (assets[0]?.id ?? "");
   const [priority, setPriority] = useState<WorkOrderPriority>("MEDIUM");
   const [assignedTo, setAssignedTo] = useState(PILOT_PERSONNEL[0].id);
   const [originShift, setOriginShift] = useState("SHIFT_1");
@@ -121,11 +128,13 @@ export function WorkOrdersTab({
 
   const handleCreateSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const asset = PILOT_ASSETS.find((a) => a.id === assetId);
+    const asset = assets.find((a) => a.id === effectiveAssetId);
     const ok = await onCreateWO({
       wo_type: woType,
-      asset_id: assetId,
-      division_id: asset?.division_id ?? "div-maintenance",
+      asset_id: effectiveAssetId,
+      division_id: isValidUuid(asset?.division_id)
+        ? asset?.division_id
+        : undefined,
       priority,
       assigned_to: assignedTo,
       origin_shift: originShift,
@@ -462,11 +471,11 @@ export function WorkOrdersTab({
                 </label>
                 <select
                   id="cwo-asset"
-                  value={assetId}
-                  onChange={(e) => setAssetId(e.target.value)}
+                  value={effectiveAssetId}
+                  onChange={(e) => setSelectedAssetId(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 >
-                  {PILOT_ASSETS.map((a) => (
+                  {assets.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.asset_code} — {a.name} ({a.division_code})
                     </option>
