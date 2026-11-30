@@ -17,11 +17,14 @@ type Config struct {
 	LockoutDuration       time.Duration
 	SessionTimeout        time.Duration
 	CORSAllowedOrigins    string
+
+	AssetRegistrationPreview bool
 }
 
 func Load() Config {
+	appEnv := getEnv("APP_ENV", "development")
 	return Config{
-		AppEnv:                getEnv("APP_ENV", "development"),
+		AppEnv:                appEnv,
 		Port:                  getEnv("BACKEND_PORT", "8080"),
 		DatabaseURL:           getEnv("DATABASE_URL", "postgres://cmms_app:change_me_strong_password@localhost:5432/cmms_db?sslmode=disable&TimeZone=Asia/Jakarta"),
 		Timezone:              getEnv("TZ", "Asia/Jakarta"),
@@ -30,6 +33,8 @@ func Load() Config {
 		LockoutDuration:       time.Duration(getEnvInt("AUTH_LOCKOUT_MINUTES", 15)) * time.Minute,
 		SessionTimeout:        time.Duration(getEnvInt("SESSION_TIMEOUT_MINUTES", 60)) * time.Minute,
 		CORSAllowedOrigins:    getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:3000"),
+
+		AssetRegistrationPreview: appEnv == "development" && getEnv("ASSET_REGISTRATION_PREVIEW", "") == "true",
 	}
 }
 

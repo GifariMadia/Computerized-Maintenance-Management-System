@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/config"
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/database"
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/router"
@@ -23,9 +25,14 @@ func main() {
 	}
 
 	ctx := context.Background()
-	// Note: Track 1 (Gifari) will register pgx driver (`_ "github.com/jackc/pgx/v5/stdlib"`)
-	// and pass "pgx" here when wiring live PostgreSQL repositories.
-	store, err := database.New(ctx, "", "")
+	var driverName, databaseURL, host string
+	if cfg.AssetRegistrationPreview {
+		if os.Getenv("DATABASE_URL") == "" {
+			log.Fatal("asset registration preview requires DATABASE_URL for the local test database")
+		}
+		driverName, databaseURL, host = "pgx", cfg.DatabaseURL, "127.0.0.1"
+	}
+	store, err := database.New(ctx, driverName, databaseURL)
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
@@ -34,7 +41,7 @@ func main() {
 	}()
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              host + ":" + cfg.Port,
 		Handler:           router.New(cfg, store),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

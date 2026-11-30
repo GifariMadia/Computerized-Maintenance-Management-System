@@ -22,7 +22,7 @@ func New(cfg config.Config, store *database.Store) http.Handler {
 	dashboard.NewHandler(store).RegisterRoutes(mux)
 
 	// Track 3 (Lovi — Teknik Elektro): Modul 2 Master Data Aset, Spesifikasi Mesin & Kartu Mesin
-	assets.NewHandler(store).RegisterRoutes(mux)
+	assets.NewHandler(store, cfg.AssetRegistrationPreview).RegisterRoutes(mux)
 
 	// Track 4 (Member #4 / Shared): Modul 3 Breakdown, PM, Inspection & Spare Part
 	maintenance.NewHandler(store).RegisterRoutes(mux)
