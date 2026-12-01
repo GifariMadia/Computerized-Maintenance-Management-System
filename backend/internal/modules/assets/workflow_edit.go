@@ -20,7 +20,7 @@ type workflowTextLimit struct {
 
 var workflowEditText = map[string]workflowTextLimit{
 	"asset_code":        {64, false},
-	"qr_code_value":     {128, false},
+	"qr_code_value":     {128, true},
 	"name":              {200, false},
 	"asset_type":        {64, false},
 	"category":          {100, false},
@@ -92,13 +92,14 @@ func (h *Handler) editWorkflowAsset(w http.ResponseWriter, r *http.Request, appr
 		if len(fields) == 0 {
 			return 0, nil, workflowFailure(http.StatusBadRequest, "NO_ASSET_CHANGES", "Tidak ada data aset yang berubah.")
 		}
-		if approvalOnly && !critical {
+		requiresApproval := critical || actor.Role == "TECHNICIAN"
+		if approvalOnly && !requiresApproval {
 			return 0, nil, workflowFailure(http.StatusBadRequest, "NOT_CRITICAL_CHANGE", "Permintaan persetujuan memerlukan perubahan data kritis.")
 		}
 		if err := checkWorkflowUniqueFields(ctx, tx, asset.ID, fields); err != nil {
 			return 0, nil, err
 		}
-		if !critical {
+		if !requiresApproval {
 			result, err := applyWorkflowAsset(ctx, tx, asset, actor, fields, reason, false)
 			return http.StatusOK, result, err
 		}

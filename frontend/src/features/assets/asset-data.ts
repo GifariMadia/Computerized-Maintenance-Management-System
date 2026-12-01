@@ -6,7 +6,7 @@ export type Area = { id: string; code: string; name: string; site: string; paren
 export type Asset = {
   id: string;
   asset_code: string;
-  qr_code_value: string;
+  qr_code_value: string | null;
   name: string;
   asset_type: string;
   category: string;

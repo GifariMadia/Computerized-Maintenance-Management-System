@@ -25,9 +25,24 @@ const TITLES: Record<Mode, string> = {
 function assetPath(id: string, mode: Mode) {
   const path = `/assets/${id}`;
   if (mode === "machine-card") return `${path}/machine-card`;
-  if (mode === "approvals") return `${path}#approval-requests`;
-  if (mode === "deactivation") return `${path}#deactivate-asset`;
+  if (mode === "approvals") return `${path}/approvals`;
+  if (mode === "deactivation") return `${path}/deactivation`;
   return path;
+}
+
+function AssetActions({ asset, mode }: { asset: Asset; mode: Mode }) {
+  if (mode === "register") {
+    return (
+      <>
+        <Link href={assetPath(asset.id, "specifications")} className={`block py-1 ${LINK}`}>Spesifikasi &amp; tindakan</Link>
+        <Link href={assetPath(asset.id, "machine-card")} className={`block py-1 ${LINK}`}>Kartu mesin</Link>
+      </>
+    );
+  }
+  if (mode === "deactivation" && asset.status === "DEACTIVATED") {
+    return <span className="text-slate-600">Sudah nonaktif</span>;
+  }
+  return <Link href={assetPath(asset.id, mode)} className={`block py-1 ${LINK}`}>Buka {TITLES[mode].toLowerCase()}</Link>;
 }
 
 export function AssetRegister({ mode }: { mode: Mode }) {
@@ -169,7 +184,25 @@ export function AssetRegister({ mode }: { mode: Mode }) {
           <>
             <p className="mb-3 text-sm text-slate-600" role="status">{data.total} aset ditemukan.</p>
             {!!data.items.length && (
-              <div className="overflow-x-auto">
+              <>
+              <ul className="space-y-3 md:hidden">
+                {data.items.map((asset) => (
+                  <li key={asset.id} className="min-w-0 rounded-lg border border-slate-200 p-4 text-sm">
+                    <p className="break-words font-semibold [overflow-wrap:anywhere]">{asset.name}</p>
+                    <p className="mt-1 text-xs text-slate-600 [overflow-wrap:anywhere]">{asset.asset_code}</p>
+                    <dl className="mt-3 grid grid-cols-2 gap-3">
+                      <div className="min-w-0"><dt className="text-slate-600">Divisi / area</dt><dd className="[overflow-wrap:anywhere]">{asset.division_name}{asset.area_name && ` / ${asset.area_name}`}</dd></div>
+                      <div className="min-w-0"><dt className="text-slate-600">Kategori</dt><dd className="[overflow-wrap:anywhere]">{asset.category}</dd></div>
+                      <div className="min-w-0"><dt className="text-slate-600">Kekritisan</dt><dd>{optionLabel(CRITICALITIES, asset.criticality)}</dd></div>
+                      <div className="min-w-0"><dt className="text-slate-600">Status</dt><dd>{optionLabel(STATUSES, asset.status)}</dd></div>
+                    </dl>
+                    <div className="mt-3 border-t border-slate-200 pt-2">
+                      <AssetActions asset={asset} mode={mode} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-slate-700">
                     <tr>
@@ -193,22 +226,14 @@ export function AssetRegister({ mode }: { mode: Mode }) {
                         <td className="p-3">{optionLabel(CRITICALITIES, asset.criticality)}</td>
                         <td className="p-3">{optionLabel(STATUSES, asset.status)}</td>
                         <td className="space-y-2 p-3">
-                          {mode === "register" ? (
-                            <>
-                              <Link href={assetPath(asset.id, "specifications")} className={`block ${LINK}`}>Spesifikasi &amp; tindakan</Link>
-                              <Link href={assetPath(asset.id, "machine-card")} className={`block ${LINK}`}>Kartu mesin</Link>
-                            </>
-                          ) : mode === "deactivation" && asset.status === "DEACTIVATED" ? (
-                            <span className="text-slate-600">Sudah nonaktif</span>
-                          ) : (
-                            <Link href={assetPath(asset.id, mode)} className={`block ${LINK}`}>Buka {TITLES[mode].toLowerCase()}</Link>
-                          )}
+                          <AssetActions asset={asset} mode={mode} />
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              </>
             )}
             {data.total > data.page_size && (
               <div className="mt-4 flex flex-wrap items-center gap-2">

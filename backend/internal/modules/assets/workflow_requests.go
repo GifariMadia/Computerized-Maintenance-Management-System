@@ -144,7 +144,7 @@ func (h *Handler) RequestDeactivation(w http.ResponseWriter, r *http.Request) {
 		requestStatus := "PENDING"
 		httpStatus := http.StatusAccepted
 		result := workflowResult{ID: asset.ID, Version: asset.Version, Status: asset.Status}
-		if !proposal.ManagerApproval {
+		if !proposal.ManagerApproval && actor.Role != "TECHNICIAN" {
 			requestStatus = "APPROVED"
 			if input.EffectiveDate <= workflowToday() {
 				applied, err := applyWorkflowAsset(ctx, tx, asset, actor, proposal.Fields, input.Reason, true)

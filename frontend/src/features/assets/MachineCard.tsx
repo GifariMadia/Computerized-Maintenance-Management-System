@@ -8,6 +8,7 @@ import {
   optionLabel, valueText, type AssetDetail,
 } from "./asset-data";
 import { useAssetRead } from "./use-asset-read";
+import { AssetDetailNavigation } from "./AssetDetailNavigation";
 
 type Work = {
   id: string;
@@ -124,12 +125,12 @@ export function MachineCard({ id }: { id: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-4 text-sm print:hidden">
         <Link href="/assets?view=machine-card" className={LINK}>Pilih aset</Link>
-        <Link href={`/assets/${encodeURIComponent(id)}`} className={LINK}>Spesifikasi mesin</Link>
       </div>
       {error && <p className={ERROR} role="alert">{error}</p>}
       {!card && !error && <p role="status">Memuat kartu mesin…</p>}
       {card && (
         <>
+          <AssetDetailNavigation id={id} active="machine-card" />
           <section className={PANEL}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>

@@ -30,7 +30,7 @@ const REQUEST_STATUSES = [
   { value: "APPLIED", label: "Sudah diterapkan" },
 ];
 
-export function AssetWorkflow({ asset, onChanged }: { asset: AssetDetail; onChanged: () => void }) {
+export function AssetWorkflow({ asset, onChanged, section }: { asset: AssetDetail; onChanged: () => void; section: "approvals" | "deactivation" }) {
   const url = `/assets/${asset.id}`;
   const { data, error: listError, reload } = useAssetRead<{ items: ChangeRequest[] }>(`${url}/change-requests`);
   const [saving, setSaving] = useState(false);
@@ -92,9 +92,9 @@ export function AssetWorkflow({ asset, onChanged }: { asset: AssetDetail; onChan
 
   return (
     <>
-      {asset.status !== "DEACTIVATED" && (
-        <details className={PANEL} id="deactivate-asset">
-          <summary className="cursor-pointer font-semibold text-red-800">Nonaktifkan aset</summary>
+      {section === "deactivation" && asset.status !== "DEACTIVATED" && (
+        <section className={PANEL} id="deactivate-asset">
+          <h2 className="text-lg font-semibold text-red-800">Nonaktifkan aset</h2>
           <p className="mt-2 text-sm text-slate-600">Isi alasan dan tanggal efektif. Sistem memeriksa WO terbuka dan jadwal PM aktif.</p>
           <form onSubmit={deactivate} className="mt-3 space-y-3">
             <fieldset disabled={saving} className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -109,9 +109,16 @@ export function AssetWorkflow({ asset, onChanged }: { asset: AssetDetail; onChan
             </fieldset>
             <button type="submit" className={BUTTON} disabled={saving}>Ajukan penonaktifan</button>
           </form>
-        </details>
+          {message && <p role="status" className={`mt-2 ${SUCCESS}`}>{message}</p>}
+          {error && <p role="alert" className={`mt-2 ${ERROR}`}>{error}</p>}
+        </section>
       )}
 
+      {section === "deactivation" && asset.status === "DEACTIVATED" && (
+        <p className={PANEL}>Aset ini sudah nonaktif.</p>
+      )}
+
+      {section === "approvals" && (
       <section id="approval-requests" className={PANEL} aria-labelledby="approval-requests-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 id="approval-requests-heading" className="text-lg font-bold">Permintaan perubahan dan penonaktifan</h3>
@@ -161,6 +168,7 @@ export function AssetWorkflow({ asset, onChanged }: { asset: AssetDetail; onChan
           </article>
         ))}
       </section>
+      )}
     </>
   );
 }

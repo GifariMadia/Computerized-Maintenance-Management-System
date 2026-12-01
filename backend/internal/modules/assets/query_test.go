@@ -1,6 +1,34 @@
 package assets
 
-import "testing"
+import (
+	"context"
+	"net/http/httptest"
+	"reflect"
+	"testing"
+
+	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/middleware"
+	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/shared/domain"
+)
+
+func TestAssetQueryDivisionScope(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		actor     middleware.Actor
+		divisions []string
+	}{
+		{"supervisor is limited to assigned division", middleware.Actor{Role: domain.RoleSupervisor, Divisions: []domain.DivisionCode{domain.DivisionUtility}}, []string{"UTILITY"}},
+		{"supervisor without a division sees no assets", middleware.Actor{Role: domain.RoleSupervisor}, []string{}},
+		{"manager may see all divisions", middleware.Actor{Role: domain.RoleManager}, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest("GET", "/api/v1/assets", nil)
+			request = request.WithContext(context.WithValue(request.Context(), middleware.ActorContextKey, test.actor))
+			if got := assetQueryDivisionScope(request); !reflect.DeepEqual(got, test.divisions) {
+				t.Fatalf("division scope = %v, want %v", got, test.divisions)
+			}
+		})
+	}
+}
 
 func TestAssetQueryValidUUID(t *testing.T) {
 	for _, test := range []struct {

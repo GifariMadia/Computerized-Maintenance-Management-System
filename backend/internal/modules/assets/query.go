@@ -120,6 +120,9 @@ func assetQueryDivisionScope(r *http.Request) []string {
 	if !authorized {
 		return nil
 	}
+	if actor.Role == "MANAGER" {
+		return nil
+	}
 	codes := make([]string, 0, len(actor.Divisions))
 	for _, code := range actor.Divisions {
 		codes = append(codes, string(code))

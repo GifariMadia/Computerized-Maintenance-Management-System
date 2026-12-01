@@ -1,14 +1,32 @@
 package assets
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/middleware"
+	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/shared/domain"
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/shared/response"
 )
+
+func TestTechnicianRegistrationIsNotSavedWithoutApproval(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/assets", strings.NewReader("{}"))
+	request = request.WithContext(context.WithValue(request.Context(), middleware.ActorContextKey, middleware.Actor{Role: domain.RoleTechnician}))
+	recorder := httptest.NewRecorder()
+	NewHandler(nil, true).CreateAsset(recorder, request)
+
+	var result response.Envelope
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Code != http.StatusNotImplemented || result.Error == nil || result.Error.Code != "REGISTRATION_APPROVAL_UNAVAILABLE" {
+		t.Fatalf("expected registration approval to be unavailable, got %d %s", recorder.Code, recorder.Body)
+	}
+}
 
 func TestCreateAssetRequiresPreview(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/assets", strings.NewReader("{}"))

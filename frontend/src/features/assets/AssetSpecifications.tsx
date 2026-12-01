@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { API_BASE_URL, apiFetch, formatWIB } from "@/lib/api-client";
 import {
@@ -8,7 +9,7 @@ import {
   optionLabel, valueText, type AssetDetail, type AssetDocument,
 } from "./asset-data";
 import { AssetRegistrationForm } from "./AssetRegistrationForm";
-import { AssetWorkflow } from "./AssetWorkflow";
+import { AssetDetailNavigation } from "./AssetDetailNavigation";
 import { useAssetRead } from "./use-asset-read";
 
 const DOCUMENT_TYPES = [
@@ -21,21 +22,22 @@ const DOCUMENT_TYPES = [
 ];
 
 export function AssetSpecifications({ id }: { id: string }) {
+  const router = useRouter();
   const { data: asset, error, reload } = useAssetRead<AssetDetail>(`/assets/${encodeURIComponent(id)}`);
   const [editMessage, setEditMessage] = useState("");
-  const [workflowRevision, setWorkflowRevision] = useState(0);
   const loadedId = asset?.id;
 
   useEffect(() => {
     if (!loadedId) return;
-    const target = document.getElementById(window.location.hash.slice(1));
-    if (target instanceof HTMLDetailsElement) target.open = true;
-    target?.scrollIntoView();
-  }, [loadedId]);
+    if (window.location.hash === "#approval-requests") {
+      router.replace(`/assets/${encodeURIComponent(loadedId)}/approvals`);
+    } else if (window.location.hash === "#deactivate-asset") {
+      router.replace(`/assets/${encodeURIComponent(loadedId)}/deactivation`);
+    }
+  }, [loadedId, router]);
 
   function onEditSaved(requestPending: boolean) {
     setEditMessage(requestPending ? "Perubahan diajukan untuk persetujuan." : "Perubahan berhasil disimpan.");
-    setWorkflowRevision((value) => value + 1);
     reload();
   }
 
@@ -43,7 +45,6 @@ export function AssetSpecifications({ id }: { id: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <Link href="/assets" className={LINK}>Daftar aset</Link>
-        {asset && <Link href={`/assets/${asset.id}/machine-card`} className={LINK}>Kartu mesin</Link>}
       </div>
       {error && <p className={ERROR} role="alert">{error}</p>}
       {!asset && !error && <p role="status">Memuat spesifikasi mesin…</p>}
@@ -77,6 +78,8 @@ export function AssetSpecifications({ id }: { id: string }) {
             )}
           </section>
 
+          <AssetDetailNavigation id={asset.id} active="specifications" />
+
           <section className={PANEL}>
             <h3 className="text-lg font-bold">Spesifikasi mesin</h3>
             {Object.keys(asset.technical_specs).length ? (
@@ -91,6 +94,8 @@ export function AssetSpecifications({ id }: { id: string }) {
             ) : <p className="mt-2 text-sm text-slate-600">Belum ada parameter teknis.</p>}
           </section>
 
+          <AssetPhotos asset={asset} onSaved={reload} />
+
           <AssetDocuments asset={asset} onSaved={reload} />
 
           {asset.status !== "DEACTIVATED" && (
@@ -100,10 +105,123 @@ export function AssetSpecifications({ id }: { id: string }) {
               {editMessage && <p role="status" className={`mt-3 ${SUCCESS}`}>{editMessage}</p>}
             </details>
           )}
-          <AssetWorkflow key={workflowRevision} asset={asset} onChanged={reload} />
         </>
       )}
     </div>
+  );
+}
+
+function AssetPhotos({ asset, onSaved }: { asset: AssetDetail; onSaved: () => void }) {
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const photos = asset.documents.filter((document) => document.doc_type === "PHOTO");
+
+  async function uploadPhoto(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const file = new FormData(form).get("photo");
+    setMessage("");
+    setError("");
+    if (!(file instanceof File) || !file.size) {
+      setError("Pilih foto yang akan diunggah.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Ukuran foto maksimal 10 MiB.");
+      return;
+    }
+
+    const fields = new FormData();
+    fields.set("file", file);
+    fields.set("doc_type", "PHOTO");
+    fields.set("title", Array.from(file.name.trim() || "Foto aset").slice(0, 200).join(""));
+    setSaving(true);
+    try {
+      const result = await apiFetch<AssetDocument>(`/assets/${asset.id}/documents`, { method: "POST", body: fields });
+      if (!result.success) {
+        setError(result.error?.message ?? "Foto gagal diunggah.");
+        return;
+      }
+      form.reset();
+      setMessage("Foto berhasil ditambahkan.");
+      onSaved();
+    } catch {
+      setError("Gagal menghubungi API.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className={PANEL} aria-labelledby="asset-photos">
+      <h3 id="asset-photos" className="text-lg font-bold">Foto aset</h3>
+      {photos.length ? (
+        <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {photos.map((photo) => (
+            <li key={photo.id} className="min-w-0">
+              <AssetPhoto assetId={asset.id} photo={photo} />
+            </li>
+          ))}
+        </ul>
+      ) : <p className="mt-2 text-sm text-slate-600">Belum ada foto untuk aset ini.</p>}
+      {asset.status !== "DEACTIVATED" && (
+        <form onSubmit={uploadPhoto} className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+          <label className="block text-sm font-medium">
+            Pilih foto aset
+            <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" className={CONTROL} required disabled={saving} />
+          </label>
+          <p className="text-xs text-slate-600">JPEG, PNG, atau WebP, maksimal 10 MiB.</p>
+          <button type="submit" className={BUTTON} disabled={saving}>{saving ? "Mengunggah…" : "Tambahkan foto"}</button>
+          {message && <p role="status" className={SUCCESS}>{message}</p>}
+          {error && <p role="alert" className={ERROR}>{error}</p>}
+        </form>
+      )}
+    </section>
+  );
+}
+
+function AssetPhoto({ assetId, photo }: { assetId: string; photo: AssetDocument }) {
+  const [src, setSrc] = useState("");
+  const [error, setError] = useState(false);
+  const url = `${API_BASE_URL}/assets/${encodeURIComponent(assetId)}/documents/${encodeURIComponent(photo.id)}`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectURL = "";
+
+    async function loadPhoto() {
+      try {
+        const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) throw new Error("Foto tidak tersedia");
+        const image = await response.blob();
+        if (!image.type.startsWith("image/")) throw new Error("Berkas bukan gambar");
+        if (controller.signal.aborted) return;
+        objectURL = URL.createObjectURL(image);
+        setSrc(objectURL);
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      }
+    }
+
+    void loadPhoto();
+    return () => {
+      controller.abort();
+      if (objectURL) URL.revokeObjectURL(objectURL);
+    };
+  }, [url]);
+
+  return (
+    <figure>
+      {src && !error ? (
+        <img src={src} alt={photo.title} className="aspect-[4/3] w-full rounded-lg border border-slate-200 bg-slate-50 object-contain" onError={() => setError(true)} />
+      ) : (
+        <div className="flex aspect-[4/3] items-center justify-center rounded-lg border border-slate-200 bg-slate-50 p-3 text-center text-sm text-slate-600">
+          {error ? "Foto tidak dapat ditampilkan." : "Memuat foto…"}
+        </div>
+      )}
+      <figcaption className="mt-2 break-words text-sm text-slate-700">{photo.title}</figcaption>
+    </figure>
   );
 }
 

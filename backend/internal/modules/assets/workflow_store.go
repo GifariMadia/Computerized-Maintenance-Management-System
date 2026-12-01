@@ -199,11 +199,15 @@ func requireWorkflowScope(ctx context.Context, tx *sql.Tx, actor workflowActor, 
 	var allowed bool
 	err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS (
-			SELECT 1 FROM users u JOIN user_scopes s ON s.user_id = u.id
+			SELECT 1 FROM users u
 			WHERE u.id = $1 AND u.is_active AND u.role = $2
-				AND (s.division_id IS NULL OR s.division_id = $3)
-				AND (s.area_id IS NULL OR s.area_id = $4)
-				AND (NOT $5 OR s.can_approve)
+				AND (u.role = 'MANAGER' OR EXISTS (
+					SELECT 1 FROM user_scopes s
+					WHERE s.user_id = u.id
+						AND (s.division_id = $3 OR (s.division_id IS NULL AND u.role <> 'SUPERVISOR'))
+						AND (s.area_id IS NULL OR s.area_id = $4)
+						AND (NOT $5 OR s.can_approve)
+				))
 		)`, actor.ID, actor.Role, division, area, approval).Scan(&allowed)
 	if err == nil && !allowed {
 		return workflowForbidden()

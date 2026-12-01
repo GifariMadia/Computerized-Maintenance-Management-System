@@ -15,6 +15,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/middleware"
+	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/shared/domain"
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/shared/response"
 )
 
@@ -49,7 +51,7 @@ func (input *registrationInput) validate() map[string]string {
 		optional bool
 	}{
 		{"asset_code", &input.AssetCode, 64, false},
-		{"qr_code_value", &input.QRCodeValue, 128, false},
+		{"qr_code_value", &input.QRCodeValue, 128, true},
 		{"name", &input.Name, 200, false},
 		{"asset_type", &input.AssetType, 64, false},
 		{"category", &input.Category, 100, false},
@@ -116,6 +118,10 @@ func (h *Handler) CreateAsset(w http.ResponseWriter, r *http.Request) {
 		response.Fail(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Pendaftaran aset saat ini tersedia dalam mode uji lokal.", nil)
 		return
 	}
+	if actor, ok := middleware.ActorFromContext(r.Context()); ok && actor.Role == domain.RoleTechnician {
+		response.Fail(w, http.StatusNotImplemented, "REGISTRATION_APPROVAL_UNAVAILABLE", "Pengajuan pendaftaran untuk persetujuan belum tersedia.", nil)
+		return
+	}
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		response.Fail(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Kirim data formulir dalam format JSON.", nil)
@@ -152,7 +158,7 @@ func (h *Handler) CreateAsset(w http.ResponseWriter, r *http.Request) {
 			INSERT INTO assets (asset_code, qr_code_value, name, asset_type, category, division_id, criticality,
 				serial_number, area_id, location_detail, line_name, manufacturer, model,
 				manufacture_year, installation_date, operating_hours, status, technical_specs, is_gxp_relevant)
-			SELECT $1, $2, $3, $4, $5, division.id, $7, NULLIF($8, ''), area.id,
+			SELECT $1, NULLIF($2, ''), $3, $4, $5, division.id, $7, NULLIF($8, ''), area.id,
 				NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''),
 				$14, NULLIF($15, '')::date, $16, $17, $18::jsonb, $19
 			FROM division LEFT JOIN area ON true

@@ -15,7 +15,6 @@ type SpecRow = { id: number; label: string; value: string; original?: unknown };
 
 const REQUIRED_FIELDS = [
   { name: "asset_code", label: "Kode aset (Asset ID)", example: "TEST-M2-001" },
-  { name: "qr_code_value", label: "Nilai QR/barcode", example: "QR-TEST-M2-001" },
   { name: "name", label: "Nama aset", example: "Motor uji" },
   { name: "asset_type", label: "Jenis aset", example: "UTILITY_SYSTEM" },
   { name: "category", label: "Kategori", example: "Motor" },
@@ -136,7 +135,7 @@ export function AssetRegistrationForm({ asset, onSaved }: { asset?: AssetDetail;
     <section className={asset ? "mt-4" : PANEL} aria-label={asset ? "Ubah data aset" : "Pendaftaran aset"}>
       {!asset && <h3 className="text-lg font-bold">Pendaftaran aset</h3>}
       <p className="mt-1 text-sm text-slate-600">
-        {asset ? "Perubahan data kritis akan diajukan untuk persetujuan." : "Isi identitas aset. Detail mesin dan spesifikasi dapat dilengkapi sesuai kebutuhan."}
+        {asset ? "Perubahan dapat memerlukan persetujuan sesuai peran dan jenis data." : "Isi identitas aset. Detail mesin dan spesifikasi dapat dilengkapi sesuai kebutuhan."}
       </p>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -148,6 +147,11 @@ export function AssetRegistrationForm({ asset, onSaved }: { asset?: AssetDetail;
               {fieldError(name)}
             </div>
           ))}
+          <div className="space-y-1">
+            <label htmlFor="qr_code_value" className="block text-sm font-medium">Nilai QR/barcode (opsional)</label>
+            <input id="qr_code_value" name="qr_code_value" className={CONTROL} placeholder="QR-TEST-M2-001" defaultValue={asset?.qr_code_value ?? ""} {...fieldErrorAttributes("qr_code_value")} />
+            {fieldError("qr_code_value")}
+          </div>
           <div className="space-y-1">
             <label htmlFor="division_code" className="block text-sm font-medium">Divisi</label>
             {divisions?.length ? (
