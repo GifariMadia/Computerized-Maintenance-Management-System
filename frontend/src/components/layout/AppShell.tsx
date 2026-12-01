@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { loadPilotSession, submitLogout } from "@/features/core/auth-api";
+import type { LoginResponse } from "@/lib/types";
 
 const NAV_ITEMS = [
   { href: "/", label: "Ringkasan Sistem", tag: "Home" },
@@ -14,6 +16,26 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const [pilotSession, setPilotSession] = useState<LoginResponse | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setPilotSession(loadPilotSession());
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
+
+  async function handleLogout() {
+    await submitLogout();
+    setPilotSession(null);
+    router.push("/login?reason=logged_out");
+  }
 
   if (pathname === "/login" || pathname.startsWith("/login/")) {
     return <>{children}</>;
@@ -57,16 +79,39 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
 
-        <div className="p-3 border-t border-white/10">
-          <Link
-            href="/login"
-            className="flex items-center justify-between px-3 py-2.5 rounded-lg text-sm text-[#d1e7db] hover:bg-[#153c26] hover:text-white transition-colors"
-          >
-            <span>Portal Login CMMS</span>
-            <span className="text-[11px] px-2 py-0.5 rounded bg-[#80bc00]/20 text-[#b7e84d] font-medium">
-              URS 1.1
-            </span>
-          </Link>
+        <div className="p-3 border-t border-white/10 space-y-2">
+          {pilotSession ? (
+            <div className="rounded-lg bg-[#0d2618] border border-white/10 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-white truncate">
+                  {pilotSession.user.full_name}
+                </p>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#80bc00]/20 text-[#b7e84d] font-medium shrink-0">
+                  Pilot Lokal
+                </span>
+              </div>
+              <p className="text-[11px] text-[#b9d8c8] truncate mt-0.5">
+                {pilotSession.user.username} · {pilotSession.user.role}
+              </p>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="mt-2.5 w-full min-h-[36px] px-3 rounded-md bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+              >
+                Keluar dari CMMS
+              </button>
+            </div>
+          ) : (
+            <Link
+              href="/login"
+              className="flex items-center justify-between px-3 py-2.5 rounded-lg text-sm text-[#d1e7db] hover:bg-[#153c26] hover:text-white transition-colors"
+            >
+              <span>Portal Login CMMS</span>
+              <span className="text-[11px] px-2 py-0.5 rounded bg-[#80bc00]/20 text-[#b7e84d] font-medium">
+                URS 1.1
+              </span>
+            </Link>
+          )}
         </div>
       </aside>
       <main className="flex-1 p-5 lg:p-8 max-w-6xl w-full mx-auto">

@@ -7,10 +7,109 @@ export const SESSION_TIMEOUT_MINUTES = 60;
 
 const REMEMBERED_IDENTIFIER_KEY = "cmms_remembered_identifier";
 const LOCKOUT_STORAGE_PREFIX = "cmms_lockout_until:";
+const PILOT_SESSION_STORAGE_KEY = "cmms_pilot_session";
+
+export function isPilotLoginAllowed(): boolean {
+  return process.env.NODE_ENV !== "production";
+}
+
+function buildPilotLoginResponse(identifier: string): LoginResponse {
+  const cleanId = identifier.trim();
+  const displayName = cleanId
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+
+  return {
+    user: {
+      id: "pilot-local-user",
+      employee_id: cleanId.toUpperCase(),
+      username: cleanId.toLowerCase(),
+      full_name: displayName || cleanId,
+      email: `${cleanId.toLowerCase().replace(/[^a-z0-9._-]/g, "") || "user"}@bintangtoedjoe.local`,
+      role: "ADMINISTRATOR",
+      scopes: [
+        {
+          division_code: "MAINTENANCE",
+          division_name: "Maintenance",
+          can_approve: true,
+          can_verify: true,
+          can_export: true,
+        },
+        {
+          division_code: "UTILITY",
+          division_name: "Utility",
+          can_approve: true,
+          can_verify: true,
+          can_export: true,
+        },
+        {
+          division_code: "BUILDING",
+          division_name: "Building Maintenance",
+          can_approve: true,
+          can_verify: true,
+          can_export: true,
+        },
+        {
+          division_code: "SPARE_PART",
+          division_name: "Spare Part",
+          can_approve: true,
+          can_verify: true,
+          can_export: true,
+        },
+      ],
+      last_login_at: new Date().toISOString(),
+    },
+    expires_at: new Date(Date.now() + SESSION_TIMEOUT_MINUTES * 60 * 1000).toISOString(),
+    session_timeout_minutes: SESSION_TIMEOUT_MINUTES,
+  };
+}
+
+export function savePilotSession(data: LoginResponse): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(PILOT_SESSION_STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore restricted browser storage environments.
+  }
+}
+
+export function loadPilotSession(): LoginResponse | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PILOT_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LoginResponse;
+    if (!parsed?.user?.username) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPilotSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PILOT_SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore restricted browser storage environments.
+  }
+}
+
+export async function submitLogout(): Promise<void> {
+  clearPilotSession();
+  try {
+    await apiFetchWithStatus("/auth/logout", { method: "POST" });
+  } catch {
+    // Backend may be offline in local pilot mode.
+  }
+}
 
 export type LoginOutcome =
   | {
       ok: true;
+      mode: "live" | "pilot";
       data: LoginResponse;
     }
   | {
@@ -40,7 +139,8 @@ export async function submitLogin(payload: LoginRequest): Promise<LoginOutcome> 
     );
 
     if (status >= 200 && status < 300 && envelope.success && envelope.data) {
-      return { ok: true, data: envelope.data };
+      clearPilotSession();
+      return { ok: true, mode: "live", data: envelope.data };
     }
 
     const code = envelope.error?.code ?? "";
@@ -96,6 +196,11 @@ export async function submitLogin(payload: LoginRequest): Promise<LoginOutcome> 
     }
 
     if (status === 404 || code === "ENDPOINT_NOT_READY") {
+      if (isPilotLoginAllowed()) {
+        const pilotData = buildPilotLoginResponse(payload.identifier);
+        savePilotSession(pilotData);
+        return { ok: true, mode: "pilot", data: pilotData };
+      }
       return {
         ok: false,
         kind: "endpoint_not_ready",
@@ -113,6 +218,11 @@ export async function submitLogin(payload: LoginRequest): Promise<LoginOutcome> 
       fieldErrors: envelope.error?.fields,
     };
   } catch {
+    if (isPilotLoginAllowed()) {
+      const pilotData = buildPilotLoginResponse(payload.identifier);
+      savePilotSession(pilotData);
+      return { ok: true, mode: "pilot", data: pilotData };
+    }
     return {
       ok: false,
       kind: "network_error",

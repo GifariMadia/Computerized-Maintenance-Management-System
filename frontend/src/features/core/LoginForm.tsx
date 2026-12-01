@@ -249,7 +249,9 @@ export function LoginForm() {
       persistLockout(trimmedIdentifier, null);
       setLockedUntilIso(null);
       setSuccessMessage(
-        `Selamat datang, ${outcome.data.user.full_name}. Mengarahkan ke ruang kerja CMMS...`
+        outcome.mode === "pilot"
+          ? `Mode Pilot Lokal: masuk sebagai ${outcome.data.user.full_name}. Mengarahkan ke ruang kerja CMMS...`
+          : `Selamat datang, ${outcome.data.user.full_name}. Mengarahkan ke ruang kerja CMMS...`
       );
       const destination = sanitizeRedirectPath(searchParams.get("next"));
       router.push(destination);
