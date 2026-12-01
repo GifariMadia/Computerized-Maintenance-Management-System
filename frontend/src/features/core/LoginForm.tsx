@@ -19,7 +19,6 @@ import {
   sanitizeRedirectPath,
   saveRememberedIdentifier,
   submitLogin,
-  type SessionNotice,
 } from "./auth-api";
 import { WibClock } from "./WibClock";
 
@@ -44,6 +43,7 @@ export function LoginForm() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const helpTriggerRef = useRef<HTMLButtonElement>(null);
   const helpCloseRef = useRef<HTMLButtonElement>(null);
+  const helpDialogRef = useRef<HTMLDivElement>(null);
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -67,31 +67,38 @@ export function LoginForm() {
   const [lockedUntilIso, setLockedUntilIso] = useState<string | null>(null);
   const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState(0);
 
-  const [sessionNotice, setSessionNotice] = useState<SessionNotice | null>(null);
+  const [dismissedReason, setDismissedReason] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
-  // Hydrate remembered identifier & query-string session notices once on mount
-  useEffect(() => {
-    const saved = loadRememberedIdentifier();
-    if (saved) {
-      setIdentifier(saved);
-      setRememberId(true);
-      const existingLockout = readPersistedLockout(saved);
-      if (existingLockout) {
-        setLockedUntilIso(existingLockout);
-      }
-    }
-  }, []);
+  const activeReason = searchParams.get("reason");
+  const sessionNotice =
+    activeReason && dismissedReason !== activeReason
+      ? resolveSessionNotice(activeReason)
+      : null;
 
+  // Hydrate remembered identifier once on mount without SSR hydration mismatch
   useEffect(() => {
-    const reason = searchParams.get("reason");
-    setSessionNotice(resolveSessionNotice(reason));
-  }, [searchParams]);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const saved = loadRememberedIdentifier();
+      if (saved) {
+        setIdentifier(saved);
+        setRememberId(true);
+        const existingLockout = readPersistedLockout(saved);
+        if (existingLockout) {
+          setLockedUntilIso(existingLockout);
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Live lockout countdown timer (URS 1.1: temporary lockout after 3 failed attempts)
   useEffect(() => {
     if (!lockedUntilIso) {
-      setLockoutSecondsLeft(0);
       return;
     }
 
@@ -106,14 +113,20 @@ export function LoginForm() {
       setLockoutSecondsLeft(Math.ceil(diffMs / 1000));
     };
 
-    updateRemaining();
+    const immediateTimer = window.setTimeout(updateRemaining, 0);
     const interval = window.setInterval(updateRemaining, 1000);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearTimeout(immediateTimer);
+      window.clearInterval(interval);
+    };
   }, [lockedUntilIso, identifier]);
 
-  // Keyboard Escape and focus management for Help Dialog
+  // Keyboard Escape, Tab focus trap, and background scroll lock for Help Dialog
   useEffect(() => {
     if (!helpOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     helpCloseRef.current?.focus();
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -121,11 +134,38 @@ export function LoginForm() {
         event.preventDefault();
         setHelpOpen(false);
         helpTriggerRef.current?.focus();
+        return;
+      }
+
+      if (event.key === "Tab" && helpDialogRef.current) {
+        const focusable = Array.from(
+          helpDialogRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (active === first || !helpDialogRef.current.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !helpDialogRef.current.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [helpOpen]);
 
   const closeHelpDialog = useCallback(() => {
@@ -133,7 +173,7 @@ export function LoginForm() {
     helpTriggerRef.current?.focus();
   }, []);
 
-  const isLocked = lockoutSecondsLeft > 0;
+  const isLocked = Boolean(lockedUntilIso) && lockoutSecondsLeft > 0;
 
   function handleIdentifierChange(nextValue: string) {
     setIdentifier(nextValue);
@@ -271,7 +311,7 @@ export function LoginForm() {
 
   return (
     <div className="w-full max-w-[440px] mx-auto">
-      <div className="relative bg-white rounded-2xl border border-[#e2e8f0] shadow-[0_16px_40px_rgba(8,28,18,0.09)] lg:shadow-[0_16px_40px_rgba(8,28,18,0.08)] overflow-hidden">
+      <div className="relative bg-white rounded-2xl border-0 lg:border lg:border-[#d5ddd9] shadow-[0_18px_44px_rgba(8,28,18,0.28)] lg:shadow-[0_12px_32px_rgba(8,28,18,0.08),0_1px_3px_rgba(8,28,18,0.05)] overflow-hidden">
         {/* Identity Motif: Corporate Bintang Toedjoe top bar */}
         <div
           className="h-1 w-full bg-gradient-to-r from-[#80bc00] to-[#15803d]"
@@ -331,9 +371,9 @@ export function LoginForm() {
               </div>
               <button
                 type="button"
-                onClick={() => setSessionNotice(null)}
+                onClick={() => setDismissedReason(activeReason)}
                 aria-label="Tutup pemberitahuan sesi"
-                className="shrink-0 -mr-1.5 -mt-1.5 w-8 h-8 rounded-md flex items-center justify-center hover:bg-black/5 transition-colors"
+                className="shrink-0 -mr-2.5 -mt-2 w-11 h-11 rounded-lg flex items-center justify-center hover:bg-black/5 transition-colors"
               >
                 <svg
                   className="w-4 h-4"
@@ -404,14 +444,14 @@ export function LoginForm() {
                   autoCapitalize="none"
                   spellCheck={false}
                   disabled={submitting}
-                  placeholder="Contoh: gifari.it atau EMP001"
+                  placeholder="Contoh: nama.divisi atau NIK"
                   aria-required="true"
                   aria-invalid={Boolean(fieldErrors.identifier)}
                   aria-describedby={fieldErrors.identifier ? identifierErrorId : undefined}
                   className={`w-full h-12 rounded-[10px] border bg-white pl-3.5 pr-12 text-[14px] text-[#0f172a] placeholder:text-[#64748b] transition-colors ${
                     fieldErrors.identifier
                       ? "border-[#dc2626] focus:border-[#dc2626]"
-                      : "border-[#cbd5e1] hover:border-[#94a3b8] focus:border-[#527a00]"
+                      : "border-[#788796] hover:border-[#475569] focus:border-[#527a00]"
                   } disabled:bg-[#f8faf9] disabled:text-[#64748b]`}
                 />
                 {identifier && !submitting && (
@@ -485,7 +525,7 @@ export function LoginForm() {
                   className={`w-full h-12 rounded-[10px] border bg-white pl-3.5 pr-12 text-[14px] text-[#0f172a] placeholder:text-[#64748b] transition-colors ${
                     fieldErrors.password
                       ? "border-[#dc2626] focus:border-[#dc2626]"
-                      : "border-[#cbd5e1] hover:border-[#94a3b8] focus:border-[#527a00]"
+                      : "border-[#788796] hover:border-[#475569] focus:border-[#527a00]"
                   } disabled:bg-[#f8faf9] disabled:text-[#64748b]`}
                 />
                 <button
@@ -548,7 +588,7 @@ export function LoginForm() {
                   checked={rememberId}
                   onChange={(e) => setRememberId(e.target.checked)}
                   disabled={submitting}
-                  className="w-4 h-4 rounded border-[#cbd5e1] accent-[#15803d]"
+                  className="w-4 h-4 rounded border-[#64748b] accent-[#15803d]"
                 />
                 <span>Ingat username</span>
               </label>
@@ -637,10 +677,11 @@ export function LoginForm() {
           }}
         >
           <div
+            ref={helpDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby={helpDialogTitleId}
-            className="w-full max-w-md rounded-xl bg-white border border-[#e2e8f0] shadow-2xl overflow-hidden"
+            className="w-full max-w-md rounded-xl bg-white border-0 shadow-2xl overflow-hidden"
           >
             <div className="h-1 w-full bg-gradient-to-r from-[#80bc00] to-[#15803d]" aria-hidden="true" />
             <div className="p-6">
@@ -692,7 +733,13 @@ export function LoginForm() {
                   </ul>
                 </div>
                 <div className="rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3.5 py-2.5 text-[13px] text-[#166534]">
-                  Kontak Site Pulogadung: <strong className="font-mono-tabular">(021) 4605533</strong>{" "}
+                  Kontak Site Pulogadung:{" "}
+                  <a
+                    href="tel:+62214605533"
+                    className="font-semibold tabular-nums text-[#14532d] underline decoration-[#15803d]/50 underline-offset-2 hover:decoration-[#14532d] transition-colors"
+                  >
+                    (021) 4605533
+                  </a>{" "}
                   (Department Engineering / IT Support)
                 </div>
               </div>

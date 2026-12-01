@@ -72,12 +72,27 @@
 
   a:focus-visible,
   button:focus-visible,
-  input:focus-visible,
   select:focus-visible,
   textarea:focus-visible,
+  input[type="checkbox"]:focus-visible,
+  input[type="radio"]:focus-visible,
   [tabindex]:focus-visible {
     outline: 2px solid var(--bt-lime-dark);
     outline-offset: 2px;
+  }
+
+  input[type="text"]:focus-visible,
+  input[type="password"]:focus-visible,
+  input[type="email"]:focus-visible,
+  input[type="search"]:focus-visible {
+    outline: 2px solid var(--bt-lime-dark);
+    outline-offset: -1px;
+    box-shadow: 0 0 0 4px rgba(82, 122, 0, 0.16);
+  }
+
+  input[aria-invalid="true"]:focus-visible {
+    outline-color: #dc2626;
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.15);
   }
 }
 
