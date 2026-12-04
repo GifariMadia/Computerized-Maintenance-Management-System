@@ -37,6 +37,42 @@ export interface ApiEnvelope<T> {
     code: string;
     message: string;
     fields?: Record<string, string>;
+    remaining_attempts?: number;
+    locked_until?: string;
+    lockout_minutes?: number;
   };
   meta: ApiMeta;
+}
+
+export interface AuthScope {
+  division_code: DivisionCode;
+  division_name: string;
+  area_code?: string | null;
+  area_name?: string | null;
+  can_approve: boolean;
+  can_verify: boolean;
+  can_export: boolean;
+}
+
+export interface AuthUser {
+  id: string;
+  employee_id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  role: UserRole;
+  scopes: AuthScope[];
+  last_login_at?: string | null;
+}
+
+export interface LoginRequest {
+  identifier: string;
+  password: string;
+  remember_me?: boolean;
+}
+
+export interface LoginResponse {
+  user: AuthUser;
+  expires_at: string;
+  session_timeout_minutes: number;
 }

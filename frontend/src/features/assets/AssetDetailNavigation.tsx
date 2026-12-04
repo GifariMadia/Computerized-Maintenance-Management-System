@@ -25,6 +25,9 @@ export function AssetDetailNavigation({ id, active }: { id: string; active: Asse
           {link.label}
         </Link>
       ))}
+      <Link href={`/maintenance?asset_id=${encodeURIComponent(id)}`} className="font-medium text-slate-600 hover:text-emerald-800 hover:underline underline-offset-4">
+        Pekerjaan aset
+      </Link>
     </nav>
   );
 }

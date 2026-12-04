@@ -2,10 +2,114 @@
 
 :root {
   color-scheme: light;
+
+  /* PT Bintang Toedjoe Industrial Semantic Tokens (aligned with Machine-Card) */
+  --ink: #0f172a;
+  --ink-secondary: #334155;
+  --muted: #475569;
+  --muted-soft: #64748b;
+  --paper: #f3f5f4;
+  --surface: #ffffff;
+  --surface-subtle: #f8faf9;
+  --line: #cbd5e1;
+  --line-subtle: #e2e8f0;
+
+  /* Brand Forest & Bintang Toedjoe Lime Accent */
+  --forest-950: #081c12;
+  --forest-900: #0d2618;
+  --forest-800: #153c26;
+  --bt-lime: #80bc00;
+  --bt-lime-dark: #527a00;
+  --bt-green: #15803d;
+  --bt-green-hover: #166534;
+  --green-soft: #f0fdf4;
+  --green-border: #bbf7d0;
+
+  /* Functional Status */
+  --amber: #92400e;
+  --amber-soft: #fffbeb;
+  --amber-border: #fde68a;
+  --red: #991b1b;
+  --red-soft: #fef2f2;
+  --red-border: #fecaca;
 }
 
-body {
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-color: #f8fafc;
-  color: #0f172a;
+@layer base {
+  body {
+    font-family: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--paper);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-plus-jakarta), var(--font-ibm-plex-sans), ui-sans-serif, sans-serif;
+    letter-spacing: -0.015em;
+  }
+
+  /* Accessible interaction affordances (cursor pointer on enabled controls, not-allowed on disabled) */
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  input[type="checkbox"]:focus-visible,
+  input[type="radio"]:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--bt-lime-dark);
+    outline-offset: 2px;
+  }
+
+  input[type="text"]:focus-visible,
+  input[type="password"]:focus-visible,
+  input[type="email"]:focus-visible,
+  input[type="search"]:focus-visible {
+    outline: 2px solid var(--bt-lime-dark);
+    outline-offset: -1px;
+    box-shadow: 0 0 0 4px rgba(82, 122, 0, 0.16);
+  }
+
+  input[aria-invalid="true"]:focus-visible {
+    outline-color: #dc2626;
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.15);
+  }
+}
+
+.font-display {
+  font-family: var(--font-plus-jakarta), var(--font-ibm-plex-sans), ui-sans-serif, sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

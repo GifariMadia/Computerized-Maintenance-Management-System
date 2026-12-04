@@ -9,15 +9,17 @@ import (
 	"syscall"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/config"
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/database"
 	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/router"
+	"github.com/GifariMadia/Computerized-Maintenance-Management-System/backend/internal/storage"
 )
 
 func main() {
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("configuration error: %v", err)
+	}
 
 	// Enforce Asia/Jakarta (WIB) per URS 2.1
 	if loc, err := time.LoadLocation(cfg.Timezone); err == nil {
@@ -25,24 +27,42 @@ func main() {
 	}
 
 	ctx := context.Background()
-	var driverName, databaseURL, host string
-	if cfg.AssetRegistrationPreview {
-		if os.Getenv("DATABASE_URL") == "" {
-			log.Fatal("asset registration preview requires DATABASE_URL for the local test database")
-		}
-		driverName, databaseURL, host = "pgx", cfg.DatabaseURL, "127.0.0.1"
-	}
-	store, err := database.New(ctx, driverName, databaseURL)
+
+	store, err := database.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
 	defer func() {
 		_ = store.Close()
 	}()
+	log.Println("PostgreSQL connected via pgx/v5/stdlib")
 
+	objStorage, err := storage.NewMinIO(storage.Config{
+		Endpoint:  cfg.MinIOEndpoint,
+		PublicURL: cfg.MinIOPublicURL,
+		AccessKey: cfg.MinIOAccessKey,
+		SecretKey: cfg.MinIOSecretKey,
+		Bucket:    cfg.MinIOBucket,
+		UseSSL:    cfg.MinIOUseSSL,
+	})
+	if err != nil {
+		log.Fatalf("object storage init failed: %v", err)
+	}
+	if objStorage != nil {
+		if err := objStorage.EnsureBucket(ctx); err != nil {
+			log.Fatalf("object storage bucket init failed: %v", err)
+		}
+		log.Printf("Object storage connected (endpoint=%s, bucket=%s, public_url=%s)",
+			cfg.MinIOEndpoint, cfg.MinIOBucket, cfg.MinIOPublicURL)
+	}
+
+	host := ""
+	if cfg.AssetRegistrationPreview {
+		host = "127.0.0.1"
+	}
 	srv := &http.Server{
 		Addr:              host + ":" + cfg.Port,
-		Handler:           router.New(cfg, store),
+		Handler:           router.New(cfg, store, objStorage),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

@@ -10,6 +10,7 @@ import {
 } from "./asset-data";
 import { useAssetRead } from "./use-asset-read";
 import { AssetQRCamera } from "./AssetQRCamera";
+import { SparePartCatalog } from "./SparePartCatalog";
 
 type Mode = "register" | "specifications" | "machine-card" | "approvals" | "deactivation";
 type AssetList = { items: Asset[]; page: number; page_size: number; total: number };
@@ -45,9 +46,9 @@ function AssetActions({ asset, mode }: { asset: Asset; mode: Mode }) {
   return <Link href={assetPath(asset.id, mode)} className={`block py-1 ${LINK}`}>Buka {TITLES[mode].toLowerCase()}</Link>;
 }
 
-export function AssetRegister({ mode }: { mode: Mode }) {
+export function AssetRegister({ mode, initialDivision = "" }: { mode: Mode; initialDivision?: string }) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialDivision ? `division_code=${encodeURIComponent(initialDivision)}` : "");
   const [page, setPage] = useState(1);
   const [qrError, setQRError] = useState("");
   const [readingQR, setReadingQR] = useState(false);
@@ -55,6 +56,8 @@ export function AssetRegister({ mode }: { mode: Mode }) {
   const { data: divisions } = useAssetRead<Division[]>("/core/divisions");
   const { data: refs } = useAssetRead<{ areas: Area[] }>("/assets/references");
   const { data, error } = useAssetRead<AssetList>(`/assets?page=${page}&page_size=20&${query}`);
+  const selectedDivision = new URLSearchParams(query).get("division_code");
+  const showSpareParts = mode === "register" && (!selectedDivision || selectedDivision === "SPARE_PART");
 
   function submitFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,7 +110,7 @@ export function AssetRegister({ mode }: { mode: Mode }) {
             </label>
             <label className="text-sm font-medium">
               Divisi
-              <select name="division_code" className={CONTROL}>
+              <select name="division_code" className={CONTROL} defaultValue={initialDivision}>
                 <option value="">Semua divisi</option>
                 {divisions?.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
               </select>
@@ -182,7 +185,7 @@ export function AssetRegister({ mode }: { mode: Mode }) {
         {!data && !error && <p role="status">Memuat daftar aset…</p>}
         {data && (
           <>
-            <p className="mb-3 text-sm text-slate-600" role="status">{data.total} aset ditemukan.</p>
+            {(data.total > 0 || !showSpareParts) && <p className="mb-3 text-sm text-slate-600" role="status">{data.total} aset terdaftar ditemukan.</p>}
             {!!data.items.length && (
               <>
               <ul className="space-y-3 md:hidden">
@@ -244,6 +247,7 @@ export function AssetRegister({ mode }: { mode: Mode }) {
             )}
           </>
         )}
+        {showSpareParts && <SparePartCatalog key={query} filters={query} />}
       </section>
     </div>
   );
